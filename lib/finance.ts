@@ -1,4 +1,5 @@
 // Shared finance vocabulary and helpers (used by the admin Finances tab and /api/admin/finance).
+import { cachetSvg, sealSvg } from "@/lib/seals";
 
 export type Currency = "USD" | "CDF";
 export type EntryType = "income" | "expense" | "withdrawal" | "transfer";
@@ -177,8 +178,13 @@ export function receiptHtml(l: JournalLine): string {
   .amount{text-align:center;font-size:34px;font-weight:700;margin:12px 0 24px;font-family:Arial,sans-serif}
   table{width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px}
   td{padding:10px 0;border-bottom:1px solid #ddd;vertical-align:top} td:first-child{color:#666;width:38%}
-  .sign{display:flex;justify-content:space-between;margin-top:48px;font-family:Arial,sans-serif;font-size:13px;color:#555}
-  .sign div{width:44%;border-top:1px solid #999;padding-top:6px;text-align:center}
+  .sign{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:36px;font-family:Arial,sans-serif;font-size:13px;color:#555}
+  .sign .payer{width:28%;border-top:1px solid #999;padding-top:6px;text-align:center}
+  .sign .seal{width:130px;flex:none}
+  .sign .seal svg{width:130px;height:auto;display:block}
+  .sign .stamp{position:relative;width:230px;flex:none;text-align:center}
+  .sign .stamp svg.cachet{width:230px;height:auto;display:block}
+  .sign .stamp .name{border-top:1px solid #999;margin-top:6px;padding-top:4px}
   .foot{margin-top:28px;text-align:center;font-size:11px;color:#888;font-family:Arial,sans-serif}
   @media print{body{padding:0}.noprint{display:none}}
   .noprint{max-width:640px;margin:0 auto 16px;text-align:right}
@@ -191,7 +197,14 @@ export function receiptHtml(l: JournalLine): string {
   <h1>Reçu de paiement</h1>
   <div class="amount">${esc(money(l.amount, l.currency))}</div>
   <table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join("")}</table>
-  <div class="sign"><div>Le payeur</div><div>Pour BM Corporation</div></div>
+  <div class="sign">
+    <div class="payer">Le payeur</div>
+    <div class="seal">${sealSvg("company", { size: 130, idPrefix: "r-company" })}</div>
+    <div class="stamp">
+      ${cachetSvg("company", { size: 230, date: prettyDate(l.date), idPrefix: "r-cachet" }).replace("<svg ", '<svg class="cachet" ')}
+      <div class="name">Pour BM Corporation</div>
+    </div>
+  </div>
   <p class="foot">Ce reçu confirme l'encaissement du montant ci-dessus. Merci pour votre confiance.</p>
 </div></body></html>`;
 }
