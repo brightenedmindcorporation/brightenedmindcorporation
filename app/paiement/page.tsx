@@ -285,7 +285,7 @@ export default function PaymentPage() {
                   <label className="block text-xs text-ink-soft mb-1">Nom sur la carte</label>
                   <input
                     type="text"
-                    placeholder="Jordi Mukosa"
+                    placeholder="Grâce Mwamba"
                     required
                     className="w-full bg-surface-alt border border-line rounded-xl p-3 text-sm focus:border-red-600 focus:outline-none"
                   />

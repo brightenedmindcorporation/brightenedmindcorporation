@@ -432,7 +432,7 @@ function RegisterForm() {
                 <input
                   id="reg-name"
                   autoComplete="name"
-                  placeholder="Jordi Mukosa"
+                  placeholder="Grâce Mwamba"
                   aria-invalid={!!fieldErrors.name}
                   className={`w-full min-h-[48px] border border-line bg-surface px-3.5 py-3 rounded-lg text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-red-600 ${fieldErrors.name ? "field-invalid" : ""}`}
                   value={name}
