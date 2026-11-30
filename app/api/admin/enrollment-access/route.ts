@@ -4,6 +4,8 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
 import { createNotification } from "@/lib/notifications";
 import { findProgramByCode } from "@/content/curriculum";
+import { billingOf } from "@/lib/academy/billing";
+import { getFees } from "@/lib/academy/billingServer";
 
 export const dynamic = "force-dynamic";
 
@@ -42,16 +44,21 @@ export async function POST(request: Request) {
 
     if (action === "suspend") {
       if (data.status !== "Approved") return NextResponse.json({ error: "Seule une inscription approuvée peut être suspendue." }, { status: 409 });
-      await ref.update({ status: "Suspended", statusReason: reason, suspendedAt: now, history: entry("suspended") });
+      // A suspension decided here is never lifted by a payment (only the automatic "unpaid month" one is).
+      await ref.update({ status: "Suspended", statusReason: reason, suspendedAt: now, suspendedFor: FieldValue.delete(), history: entry("suspended") });
       await notify("Accès suspendu", `Votre accès à la formation ${label} est suspendu${reason ? ` : ${reason}` : ""}. Contactez l'administration.`);
     } else if (action === "reactivate") {
       if (!["Suspended", "Expired"].includes(data.status)) return NextResponse.json({ error: "Cet accès n'est pas suspendu." }, { status: 409 });
       const until = typeof body.accessUntil === "string" ? body.accessUntil : data.accessUntil;
       if (until && until < now.slice(0, 10)) return NextResponse.json({ error: "La date de fin d'accès est dépassée : choisissez une nouvelle date ou retirez-la." }, { status: 400 });
+      if (billingOf(data, await getFees(), now.slice(0, 10)).state === "blocked") {
+        return NextResponse.json({ error: "La mensualité de cet étudiant est impayée : enregistrez son paiement (onglet Finances) ou fixez-lui une nouvelle échéance, sinon l'accès se refermerait aussitôt." }, { status: 409 });
+      }
       await ref.update({
         status: "Approved",
         statusReason: FieldValue.delete(),
         suspendedAt: FieldValue.delete(),
+        suspendedFor: FieldValue.delete(),
         ...(typeof body.accessUntil === "string" ? (body.accessUntil ? { accessUntil: body.accessUntil } : { accessUntil: FieldValue.delete() }) : {}),
         history: entry("reactivated"),
       });

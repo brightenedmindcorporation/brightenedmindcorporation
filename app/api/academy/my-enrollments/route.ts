@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
+import { billingOf } from "@/lib/academy/billing";
+import { getFees, suspendIfOverdue } from "@/lib/academy/billingServer";
 
 /**
  * Returns the signed-in caller's own profile + enrollments, used by the
@@ -37,6 +39,7 @@ export async function GET(request: Request) {
     const student = studentSnap.data()!;
     // An access whose end date has passed stops here: the status is changed once, for the student and the administration.
     const today = new Date().toISOString().slice(0, 10);
+    const fees = await getFees();
     let enrollments: any[] = await Promise.all(enrollmentsSnap.docs.map(async (d) => {
       const data = d.data();
       if (data.status === "Approved" && typeof data.accessUntil === "string" && data.accessUntil < today) {
@@ -45,9 +48,15 @@ export async function GET(request: Request) {
           .update({ status: "Expired", suspendedAt: new Date().toISOString(), history: FieldValue.arrayUnion({ at: new Date().toISOString(), by: "automatique", action: "expired" }) })
           .catch((e) => console.error("Expiry update failed (non-fatal):", e));
       }
+      // Monthly tuition: past the grace period the access is suspended right now (the payment gives it back).
+      if (await suspendIfOverdue(d.ref, data, fees).catch((e) => { console.error("Overdue suspension failed (non-fatal):", e); return false; })) {
+        data.status = "Suspended";
+        data.suspendedFor = "payment";
+        data.statusReason = "Mensualité non payée";
+      }
       // A level saved as a bare number (1-3) is read as "Level N", like everywhere else.
       const level = typeof data.level === "number" ? `Level ${data.level}` : data.level;
-      return { id: d.id, ...data, level };
+      return { id: d.id, ...data, level, billing: billingOf(data, fees, today) };
     }));
 
     // Legacy accounts created before multi-enrollment support carry their
@@ -62,6 +71,7 @@ export async function GET(request: Request) {
           studyDays: student.studyDays,
           status: student.status,
           matricule: student.matricule,
+          billing: billingOf({ studyDays: student.studyDays }, fees, today),
         },
       ];
     }
@@ -69,6 +79,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       student: { name: student.name, email: student.email },
       enrollments,
+      fees,
     });
   } catch (error: any) {
     console.error("Error fetching enrollments:", error);

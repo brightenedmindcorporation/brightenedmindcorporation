@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     if (!snap.exists) return NextResponse.json({ error: "Référence introuvable." }, { status: 404 });
 
     const data = snap.data()!;
-    return NextResponse.json({ status: data.status, matricule: data.matricule || null });
+    return NextResponse.json({ status: data.status, matricule: data.matricule || null, paidUntil: data.paidUntilAfter || null, months: data.months || 1 });
   } catch (error: any) {
     console.error("Error checking payment status:", error);
     return NextResponse.json({ error: error.message || "Erreur serveur." }, { status: 500 });

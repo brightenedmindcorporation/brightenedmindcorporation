@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { ACCOUNTS, categoriesFor, type Account, type Currency, type EntryType, type JournalLine } from "@/lib/finance";
+import { ACCOUNTS, categoriesFor, isMonthlyCategory, type Account, type Currency, type EntryType, type JournalLine } from "@/lib/finance";
+import { clampMonths } from "@/lib/academy/billing";
+import { getFees, monthsPaidPatch, notifyReinstated, revertMonths } from "@/lib/academy/billingServer";
 
 // Live administration data: never cached.
 export const dynamic = "force-dynamic";
@@ -82,6 +84,8 @@ function ledgerLine(id: string, d: any): JournalLine {
     studentUid: d.studentUid || undefined,
     langCode: d.langCode || undefined,
     matricule: d.matricule || undefined,
+    months: d.months || undefined,
+    paidUntil: d.paidUntilAfter || undefined,
     voided: Boolean(d.voided),
     voidReason: d.voidReason || undefined,
     createdAt: iso(d.createdAt),
@@ -101,7 +105,9 @@ function paymentLine(id: string, d: any): JournalLine {
     amount: Number(d.amount) || 0,
     currency: d.currency === "CDF" ? "CDF" : "USD",
     category: "Frais d'inscription",
-    description: d.langCode ? `Paiement en ligne (${d.langCode})` : "Paiement en ligne",
+    description: `${d.langCode ? `Paiement en ligne (${d.langCode})` : "Paiement en ligne"}${d.months > 1 ? ` · ${d.months} mois` : ""}`,
+    months: d.months || undefined,
+    paidUntil: d.paidUntilAfter || undefined,
     party: d.studentName || "",
     date: when.slice(0, 10),
     studentUid: d.uid || undefined,
@@ -158,28 +164,34 @@ export async function POST(request: Request) {
 
     const receiptNo = entry.type === "income" ? await nextReceiptNo() : null;
     const ref = db.collection("ledger").doc();
-    await ref.set({
-      ...entry,
-      ...link,
-      receiptNo,
-      voided: false,
-      createdAt: new Date(),
-      createdBy: admin,
-    });
 
-    // A fee paid at the desk counts like an online payment: the enrolment is marked as paid (never approved by it).
+    // A tuition payment taken at the desk counts like an online one: the enrolment is marked as paid and its due
+    // date moves forward by the months paid (it is never approved by it). Other fees only mark it as paid.
     let enrollmentMarked = false;
-    if (entry.type === "income" && studentUid && langCode && /^Frais/.test(entry.category)) {
+    let tuition: { months: number; before?: string; after: string; reinstated: boolean } | null = null;
+    if (entry.type === "income" && studentUid && langCode && /^(Frais|Mensualité)/.test(entry.category)) {
       const enrollmentRef = db.collection("enrollments").doc(`${studentUid}_${langCode}`);
       const snap = await enrollmentRef.get();
       if (snap.exists) {
-        await enrollmentRef.set({ paid: true, paidAt: new Date().toISOString(), paymentRef: ref.id, paidMethod: entry.account }, { merge: true });
+        if (isMonthlyCategory(entry.category)) {
+          const result = monthsPaidPatch(snap.data(), { months: clampMonths(body.months), fees: await getFees(), paymentRef: ref.id, method: entry.account, by: admin });
+          await enrollmentRef.set(result.patch, { merge: true });
+          tuition = { months: result.months, before: result.before, after: result.after, reinstated: result.reinstated };
+          if (result.reinstated) await notifyReinstated(studentUid, langCode, result.after);
+        } else {
+          await enrollmentRef.set({ paid: true, paidAt: new Date().toISOString(), paymentRef: ref.id, paidMethod: entry.account }, { merge: true });
+        }
         enrollmentMarked = true;
       }
     }
 
-    const line = ledgerLine(ref.id, { ...entry, ...link, receiptNo, voided: false, createdAt: new Date() });
-    return NextResponse.json({ line, enrollmentMarked });
+    const monthsInfo = tuition ? { months: tuition.months, paidUntilBefore: tuition.before ?? null, paidUntilAfter: tuition.after } : {};
+    const description = entry.description || (tuition ? `${tuition.months} mois payé${tuition.months > 1 ? "s" : ""}` : "");
+    const doc = { ...entry, description, ...link, ...monthsInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin };
+    await ref.set(doc);
+
+    const line = ledgerLine(ref.id, doc);
+    return NextResponse.json({ line, enrollmentMarked, paidUntil: tuition?.after ?? null, reinstated: tuition?.reinstated ?? false });
   } catch (error) {
     return fail(error);
   }
@@ -206,6 +218,24 @@ export async function PATCH(request: Request) {
       patch = { ...cleanEntry({ ...current, ...body }), editedAt: new Date() };
       if (current.type !== patch.type) throw new HttpError("Le type d'une opération ne peut pas être changé : annulez-la et recréez-la.");
     }
+
+    // A cancelled tuition payment takes its months back; a restored one gives them again.
+    const enrollmentId = current.studentUid && current.langCode ? `${current.studentUid}_${current.langCode}` : "";
+    if (enrollmentId && current.months) {
+      if (body.action === "void" && !current.voided) {
+        await revertMonths(enrollmentId, current.paidUntilBefore, current.paidUntilAfter, current.months);
+      } else if (body.action === "restore" && current.voided) {
+        const enrollmentRef = getAdminDb().collection("enrollments").doc(enrollmentId);
+        const enrollment = await enrollmentRef.get();
+        if (enrollment.exists) {
+          const result = monthsPaidPatch(enrollment.data(), { months: current.months, fees: await getFees(), paymentRef: id, method: current.account });
+          await enrollmentRef.set(result.patch, { merge: true });
+          patch.paidUntilBefore = result.before ?? null;
+          patch.paidUntilAfter = result.after;
+          if (result.reinstated) await notifyReinstated(current.studentUid, current.langCode, result.after);
+        }
+      }
+    }
     await ref.update(patch);
     const fresh = await ref.get();
     return NextResponse.json({ line: ledgerLine(id, fresh.data()) });
@@ -228,6 +258,8 @@ export async function DELETE(request: Request) {
 
     const unmark = async (paymentId: string, d: any) => {
       if (!reset || !d.uid || !d.langCode) return;
+      // The months this payment gave are taken back too (only if no later payment has moved the due date since).
+      if (d.months && d.paidUntilAfter) await revertMonths(`${d.uid}_${d.langCode}`, d.paidUntilBefore, d.paidUntilAfter, d.months);
       const enrollmentRef = db.collection("enrollments").doc(`${d.uid}_${d.langCode}`);
       const snap = await enrollmentRef.get();
       if (snap.exists && snap.data()?.paymentRef === paymentId) {
@@ -238,7 +270,10 @@ export async function DELETE(request: Request) {
     const entryId = url.searchParams.get("id");
     if (entryId) {
       const ref = db.collection("ledger").doc(entryId);
-      if (!(await ref.get()).exists) throw new HttpError("Opération introuvable.", 404);
+      const entry = await ref.get();
+      if (!entry.exists) throw new HttpError("Opération introuvable.", 404);
+      const d = entry.data() as any;
+      if (!d.voided && d.months && d.studentUid && d.langCode) await revertMonths(`${d.studentUid}_${d.langCode}`, d.paidUntilBefore, d.paidUntilAfter, d.months);
       await ref.delete();
       return NextResponse.json({ ok: true });
     }

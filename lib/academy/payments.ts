@@ -4,6 +4,8 @@ import { Resend } from "resend";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
 import { sendWithText } from "@/lib/mailText";
+import { clampMonths, prettyIso } from "@/lib/academy/billing";
+import { getFees, monthsPaidPatch, notifyReinstated } from "@/lib/academy/billingServer";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -27,16 +29,27 @@ function isGatewaySuccess(status: string): boolean {
   return normalized === "SUCCESS" || normalized === "APPROVED" || normalized === "00" || normalized === "0";
 }
 
-async function sendPaymentReceivedEmail(email: string, amount: number | undefined, currency: string | undefined) {
+async function sendPaymentReceivedEmail(
+  email: string,
+  amount: number | undefined,
+  currency: string | undefined,
+  detail: { months: number; paidUntil: string; approved: boolean }
+) {
+  const months = `${detail.months} mois`;
   const { error } = await sendWithText(resend, {
     from: mailFrom("Brightened Mind Academia"),
     to: email,
-    subject: "Paiement reçu — votre inscription sera validée par l'administration",
+    subject: detail.approved ? "Mensualité reçue — votre accès est prolongé" : "Paiement reçu — votre inscription sera validée par l'administration",
     html: `
       <div style="font-family: sans-serif; padding: 20px; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #eee; border-radius: 10px;">
         <h2 style="color: #111;">Merci pour votre paiement !</h2>
-        <p>Votre paiement de <strong>${amount ?? "-"} ${currency || "USD"}</strong> a bien été reçu.</p>
-        <p>Votre inscription doit maintenant être <strong>validée par l'administration</strong>. Dès que c'est fait, vous recevrez votre Student ID et vous pourrez vous connecter à votre espace.</p>
+        <p>Votre paiement de <strong>${amount ?? "-"} ${currency || "USD"}</strong> (${months}) a bien été reçu.</p>
+        <p>Votre prochaine mensualité est à payer au plus tard le <strong>${prettyIso(detail.paidUntil)}</strong>.</p>
+        ${
+          detail.approved
+            ? "<p>Votre accès à votre espace est actif : vous pouvez continuer votre formation.</p>"
+            : "<p>Votre inscription doit maintenant être <strong>validée par l'administration</strong>. Dès que c'est fait, vous recevrez votre Student ID et vous pourrez vous connecter à votre espace.</p>"
+        }
         <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
         <p style="font-size: 12px; color: #777; text-align: center;">Brightened Mind Corporation — Service Admission</p>
       </div>
@@ -86,6 +99,7 @@ export async function confirmPayment(
     studentName?: string;
     status: string;
     matricule?: string;
+    months?: number;
   };
 
   if (data.status === "paid") {
@@ -99,36 +113,45 @@ export async function confirmPayment(
 
   const now = new Date();
   const enrollmentRef = adminDb.collection("enrollments").doc(`${data.uid}_${data.langCode}`);
+  const fees = await getFees();
+  const months = clampMonths(data.months);
 
-  await adminDb.runTransaction(async (tx) => {
+  // The payment is recorded on the enrolment and pushes its due date forward by the months paid; an approval
+  // is never granted here, and a suspension decided by the administration is never lifted.
+  const outcome = await adminDb.runTransaction(async (tx) => {
     const enrollment = await tx.get(enrollmentRef);
+    const current = enrollment.exists ? (enrollment.data() as Record<string, any>) : undefined;
+    const result = monthsPaidPatch(current, { months, fees, paymentRef: reference, method: "online", now });
     tx.update(paymentRef, {
       status: "paid",
       transactionId: payload.transactionId ?? null,
       confirmedAt: now,
+      months,
+      paidUntilBefore: result.before ?? null,
+      paidUntilAfter: result.after,
     });
-    // The payment is recorded on the enrolment; its status is never changed here.
     tx.set(
       enrollmentRef,
       {
         uid: data.uid,
         langCode: data.langCode,
-        paid: true,
-        paidAt: now.toISOString(),
-        paymentRef: reference,
+        ...result.patch,
         ...(enrollment.exists ? {} : { level: data.level, status: "Pending", matricule: "", createdAt: now.toISOString(), source: "payment" }),
       },
       { merge: true }
     );
+    return { ...result, approved: current?.status === "Approved" || result.reinstated };
   });
+
+  if (outcome.reinstated) await notifyReinstated(data.uid, data.langCode, outcome.after);
 
   try {
     await createNotification({
       audience: "admin",
       type: "payment-received",
-      title: "Paiement reçu : inscription à approuver",
-      message: `${data.studentName || payload.customerEmail || data.uid} a payé (${payload.amount ?? "-"} ${payload.currency || "USD"}) — ${data.langCode}. Son inscription attend votre approbation.`,
-      link: "/admin?tab=students",
+      title: outcome.approved ? "Mensualité reçue" : "Paiement reçu : inscription à approuver",
+      message: `${data.studentName || payload.customerEmail || data.uid} a payé ${months} mois (${payload.amount ?? "-"} ${payload.currency || "USD"}) — ${data.langCode}.${outcome.approved ? ` Prochaine échéance : ${outcome.after}.` : " Son inscription attend votre approbation."}`,
+      link: outcome.approved ? "/admin?tab=payments" : "/admin?tab=students",
     });
   } catch (notifError) {
     console.error("[payments] Admin notification failed (non-fatal):", notifError);
@@ -136,7 +159,7 @@ export async function confirmPayment(
 
   if (payload.customerEmail) {
     try {
-      await sendPaymentReceivedEmail(payload.customerEmail, payload.amount, payload.currency);
+      await sendPaymentReceivedEmail(payload.customerEmail, payload.amount, payload.currency, { months, paidUntil: outcome.after, approved: outcome.approved });
     } catch (emailError) {
       console.error("[payments] Email send failed (non-fatal):", emailError);
     }

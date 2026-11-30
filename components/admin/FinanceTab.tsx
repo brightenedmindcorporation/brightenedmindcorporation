@@ -5,6 +5,9 @@ import {
   ArrowRightLeft,
   Ban,
   Banknote,
+  BellRing,
+  CalendarClock,
+  ChevronDown,
   Download,
   FlaskConical,
   Globe,
@@ -13,7 +16,9 @@ import {
   Pencil,
   Plus,
   Receipt,
+  RefreshCw,
   Search,
+  Settings2,
   Smartphone,
   Trash2,
   TrendingDown,
@@ -31,6 +36,7 @@ import {
   balances,
   categoriesFor,
   counts,
+  isMonthlyCategory,
   money,
   periodTotals,
   prettyDate,
@@ -43,8 +49,35 @@ import {
   type EntryType,
   type JournalLine,
 } from "@/lib/finance";
+import {
+  DEFAULT_FEES,
+  MONTH_CHOICES,
+  PLAN_LABEL,
+  addMonths,
+  billingOf,
+  billingText,
+  feeFor,
+  newPaidUntil,
+  planOf,
+  prettyIso,
+  todayIso,
+  type Billing,
+  type Fees,
+} from "@/lib/academy/billing";
 
-type StudentRow = { uid: string; name?: string; email?: string; langCode?: string; matricule?: string };
+type StudentRow = {
+  id?: string;
+  kind?: string;
+  uid: string;
+  name?: string;
+  email?: string;
+  langCode?: string;
+  matricule?: string;
+  status?: string;
+  studyDays?: number;
+  paidUntil?: string;
+  suspendedFor?: string;
+};
 type Period = "month" | "30d" | "year" | "all" | "custom";
 
 async function api(url: string, init: RequestInit = {}) {
@@ -94,6 +127,8 @@ interface FormState {
   description: string;
   party: string;
   student: StudentRow | null;
+  /** Tuition payments: number of months covered. */
+  months: number;
 }
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -129,15 +164,20 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
   );
 }
 
+/** The category a payment of this student most likely is: the first payment is the registration, the next ones are monthly fees. */
+const defaultCategoryFor = (s: StudentRow) => (s.paidUntil ? "Mensualité" : "Frais d'inscription");
+
 function EntryModal({
   initial,
   students,
+  fees,
   languageLabel,
   onClose,
   onSaved,
 }: {
-  initial: { type: EntryType; line?: JournalLine };
+  initial: { type: EntryType; line?: JournalLine; student?: StudentRow };
   students: StudentRow[];
+  fees: Fees;
   languageLabel: (code?: string) => string;
   onClose: () => void;
   onSaved: (line: JournalLine, note?: string) => void;
@@ -150,15 +190,25 @@ function EntryModal({
     amount: editing ? String(editing.amount) : "",
     currency: editing?.currency ?? "USD",
     date: editing?.date ?? today(),
-    category: editing?.category ?? categoriesFor(initial.type)[0],
+    category: editing?.category ?? (initial.student ? defaultCategoryFor(initial.student) : categoriesFor(initial.type)[0]),
     description: editing?.description ?? "",
-    party: editing?.party ?? "",
-    student: null,
+    party: editing?.party ?? initial.student?.name ?? initial.student?.email ?? "",
+    student: initial.student ?? null,
+    months: 1,
   }));
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // Once the amount is typed by hand it is no longer recalculated from the fee and the number of months.
+  const [amountTouched, setAmountTouched] = useState(Boolean(editing));
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const tuition = form.type === "income" && !editing && form.student !== null && isMonthlyCategory(form.category);
+  const monthlyFee = form.student ? feeFor(form.student.studyDays, fees) : 0;
+  useEffect(() => {
+    if (!tuition || amountTouched) return;
+    setForm((f) => ({ ...f, amount: String(monthlyFee * f.months), currency: "USD" }));
+  }, [tuition, amountTouched, monthlyFee, form.months]);
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -167,7 +217,7 @@ function EntryModal({
   }, [search, students]);
 
   const pickStudent = (s: StudentRow) => {
-    setForm((f) => ({ ...f, student: s, party: s.name || s.email || "", category: /^Frais/.test(f.category) ? f.category : "Frais d'inscription" }));
+    setForm((f) => ({ ...f, student: s, party: s.name || s.email || "", category: isMonthlyCategory(f.category) ? f.category : defaultCategoryFor(s) }));
     setSearch("");
   };
 
@@ -191,11 +241,19 @@ function EntryModal({
         description: form.description,
         party: form.party,
         ...(form.student ? { studentUid: form.student.uid, langCode: form.student.langCode, matricule: form.student.matricule } : {}),
+        ...(tuition ? { months: form.months } : {}),
       };
       const result = editing
         ? await api("/api/admin/finance", { method: "PATCH", body: JSON.stringify({ id: editing.id, ...payload }) })
         : await api("/api/admin/finance", { method: "POST", body: JSON.stringify(payload) });
-      onSaved(result.line, result.enrollmentMarked ? "L'inscription de l'étudiant est marquée comme payée." : undefined);
+      onSaved(
+        result.line,
+        result.paidUntil
+          ? `Prochaine échéance de l'étudiant : ${prettyIso(result.paidUntil)}${result.reinstated ? " · son accès est rétabli" : ""}.`
+          : result.enrollmentMarked
+            ? "L'inscription de l'étudiant est marquée comme payée."
+            : undefined
+      );
     } catch (e: any) {
       setError(e.message || "Erreur");
     } finally {
@@ -247,12 +305,31 @@ function EntryModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Montant">
-              <input inputMode="decimal" value={form.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0" className={inputCls} autoFocus />
+              <input
+                inputMode="decimal"
+                value={form.amount}
+                onChange={(e) => {
+                  setAmountTouched(true);
+                  set("amount", e.target.value);
+                }}
+                placeholder="0"
+                className={inputCls}
+                autoFocus
+              />
             </Field>
             <Field label="Devise">
               <Segmented value={form.currency} options={CURRENCIES.map((c) => ({ id: c, label: c === "USD" ? "Dollars ($)" : "Francs (FC)" }))} onChange={(v) => set("currency", v)} />
             </Field>
           </div>
+
+          {tuition && form.student && (
+            <Field
+              label="Nombre de mois payés"
+              hint={`${PLAN_LABEL[planOf(form.student.studyDays)]} : ${monthlyFee} $ par mois. Nouvelle échéance : ${prettyIso(newPaidUntil(form.student.paidUntil, form.months, todayIso(), fees.graceDays))}${form.student.paidUntil ? ` (actuelle : ${prettyIso(form.student.paidUntil)})` : ""}.`}
+            >
+              <Segmented value={String(form.months)} options={MONTH_CHOICES.map((m) => ({ id: String(m), label: `${m} mois` }))} onChange={(v) => set("months", Number(v))} />
+            </Field>
+          )}
 
           {form.type === "transfer" ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -305,7 +382,230 @@ function EntryModal({
   );
 }
 
-export default function FinanceTab({ students, languageLabel }: { students: StudentRow[]; languageLabel: (code?: string) => string }) {
+const STATE_BADGE: Record<string, string> = {
+  ok: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  soon: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  late: "bg-red-500/15 text-red-600 dark:text-red-400",
+  blocked: "bg-red-600 text-white",
+  untracked: "bg-surface-alt text-ink-soft border border-line",
+};
+const STATE_TITLE: Record<string, string> = { ok: "À jour", soon: "À payer bientôt", late: "En retard", blocked: "Suspendu", untracked: "Sans suivi" };
+const STATE_ORDER: Record<string, number> = { blocked: 0, late: 1, soon: 2, ok: 3, untracked: 4 };
+
+type MonthlyFilter = "due" | "ok" | "untracked";
+
+/** Monthly tuition: who owes a month, reminders, due dates, and the fees/delays set by the administration. */
+function MonthlyPanel({
+  students,
+  fees,
+  setFees,
+  languageLabel,
+  onPayment,
+  onChanged,
+  setNotice,
+}: {
+  students: StudentRow[];
+  fees: Fees;
+  setFees: (f: Fees) => void;
+  languageLabel: (code?: string) => string;
+  onPayment: (s: StudentRow) => void;
+  onChanged: () => void;
+  setNotice: (n: { text: string }) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const [filter, setFilter] = useState<MonthlyFilter>("due");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draft, setDraft] = useState({ standard: String(fees.standard), intensive: String(fees.intensive), graceDays: String(fees.graceDays), remindDays: String(fees.remindDays) });
+  const [busy, setBusy] = useState("");
+  useEffect(() => setDraft({ standard: String(fees.standard), intensive: String(fees.intensive), graceDays: String(fees.graceDays), remindDays: String(fees.remindDays) }), [fees]);
+
+  const rows = useMemo(() => {
+    const t = todayIso();
+    return students
+      .filter((s) => s.kind === "enrollment" && (s.status === "Approved" || (s.status === "Suspended" && s.suspendedFor === "payment")))
+      .map((s) => ({ s, b: billingOf(s, fees, t) as Billing }));
+  }, [students, fees]);
+  const n = (states: string[]) => rows.filter((r) => states.includes(r.b.state)).length;
+  const dueCount = n(["soon", "late", "blocked"]);
+
+  const shown = useMemo(() => {
+    const pick = filter === "due" ? ["soon", "late", "blocked"] : filter === "ok" ? ["ok"] : ["untracked"];
+    return rows
+      .filter((r) => pick.includes(r.b.state))
+      .sort((a, b) => STATE_ORDER[a.b.state] - STATE_ORDER[b.b.state] || (a.b.paidUntil || "").localeCompare(b.b.paidUntil || ""))
+      .slice(0, 60);
+  }, [rows, filter]);
+
+  const enrollmentId = (s: StudentRow) => s.id || `${s.uid}_${s.langCode}`;
+  const act = async (key: string, body: Record<string, unknown>, done: (result: any) => string) => {
+    setBusy(key);
+    try {
+      const result = await api("/api/admin/billing", { method: "POST", body: JSON.stringify(body) });
+      setNotice({ text: done(result) });
+      onChanged();
+    } catch (e: any) {
+      alert(`Erreur : ${e.message || e}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remind = (s: StudentRow) =>
+    act(`remind-${enrollmentId(s)}`, { action: "remind", enrollmentId: enrollmentId(s) }, (r) => `Rappel envoyé à ${s.name || s.email}${r.emailSent ? " (notification et e-mail)" : " (notification seulement : pas d'e-mail envoyé)"}.`);
+  const setDue = (s: StudentRow, current?: string) => {
+    const value = window.prompt(
+      `Date d'échéance de ${s.name || s.email} (AAAA-MM-JJ).\nC'est le dernier jour couvert : après cette date (et le délai de grâce), l'accès est suspendu.\nLaissez vide pour ne plus suivre cet étudiant.`,
+      current || addMonths(todayIso(), 1)
+    );
+    if (value === null) return;
+    act(`due-${enrollmentId(s)}`, { action: "setPaidUntil", enrollmentId: enrollmentId(s), paidUntil: value.trim() }, (r) => (value.trim() ? `Échéance fixée au ${prettyIso(value.trim())}${r.reinstated ? " · accès rétabli" : ""}.` : "Suivi mensuel retiré pour cet étudiant."));
+  };
+  const sweep = () => act("sweep", { action: "sweep" }, (r) => `Vérification terminée : ${r.reminded} rappel(s) envoyé(s), ${r.suspended} accès suspendu(s), ${r.checked} étudiant(s) à surveiller.`);
+
+  const saveFees = async () => {
+    setBusy("fees");
+    try {
+      const result = await api("/api/admin/billing", { method: "PATCH", body: JSON.stringify(draft) });
+      setFees(result.fees);
+      setSettingsOpen(false);
+      setNotice({ text: "Tarifs et délais enregistrés." });
+    } catch (e: any) {
+      alert(`Erreur : ${e.message || e}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const filters: { id: MonthlyFilter; label: string; count: number }[] = [
+    { id: "due", label: "À relancer", count: dueCount },
+    { id: "ok", label: "À jour", count: n(["ok"]) },
+    { id: "untracked", label: "Sans suivi", count: n(["untracked"]) },
+  ];
+
+  return (
+    <section className="rounded-2xl border border-line bg-surface overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-3 text-left min-h-[44px]" aria-expanded={open}>
+          <span className="w-10 h-10 rounded-xl bg-red-500/15 text-red-500 flex items-center justify-center shrink-0"><CalendarClock size={18} /></span>
+          <span>
+            <span className="block text-base font-black text-ink">Mensualités des étudiants</span>
+            <span className="block text-xs text-ink-faint">
+              {n(["late", "blocked"])} en retard · {n(["soon"])} à payer bientôt · {n(["ok"])} à jour · {n(["untracked"])} sans suivi
+            </span>
+          </span>
+          <ChevronDown size={18} className={`text-ink-faint transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setSettingsOpen((v) => !v)} className={btnGhost}><Settings2 size={15} /> Tarifs et délais</button>
+          <button onClick={sweep} disabled={busy === "sweep"} className={btnGhost} title="Envoie les rappels dus et suspend les accès impayés (se fait déjà automatiquement chaque jour)">
+            <RefreshCw size={15} className={busy === "sweep" ? "animate-spin" : ""} /> Vérifier maintenant
+          </button>
+        </div>
+      </div>
+
+      {settingsOpen && (
+        <div className="border-t border-line bg-surface-alt/40 p-4 space-y-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Field label="Formation standard ($ / mois)" hint="3 jours par semaine">
+              <input inputMode="decimal" value={draft.standard} onChange={(e) => setDraft({ ...draft, standard: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Formation intensive ($ / mois)" hint="5 jours par semaine">
+              <input inputMode="decimal" value={draft.intensive} onChange={(e) => setDraft({ ...draft, intensive: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Délai avant suspension (jours)" hint="Après l'échéance, l'étudiant a encore ces jours pour payer">
+              <input inputMode="numeric" value={draft.graceDays} onChange={(e) => setDraft({ ...draft, graceDays: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Premier rappel (jours avant)" hint="Rappel envoyé avant l'échéance">
+              <input inputMode="numeric" value={draft.remindDays} onChange={(e) => setDraft({ ...draft, remindDays: e.target.value })} className={inputCls} />
+            </Field>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-ink-faint">Le nouveau tarif s&apos;applique aux prochains paiements ; ceux déjà faits ne changent pas.</p>
+            <button onClick={saveFees} disabled={busy === "fees"} className={btnPrimary}>{busy === "fees" ? "Enregistrement…" : "Enregistrer"}</button>
+          </div>
+        </div>
+      )}
+
+      {open && (
+        <>
+          <div className="flex flex-wrap gap-2 px-4 pb-3">
+            {filters.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFilter(f.id)}
+                className={`inline-flex items-center gap-2 px-3.5 rounded-xl border text-sm font-semibold min-h-[44px] transition ${filter === f.id ? "bg-red-600 border-red-600 text-white" : "bg-surface-alt border-line text-ink-soft hover:text-ink"}`}
+              >
+                {f.label} <span className={`text-xs font-black px-1.5 rounded-full ${filter === f.id ? "bg-white/20" : "bg-surface"}`}>{f.count}</span>
+              </button>
+            ))}
+          </div>
+
+          {shown.length === 0 ? (
+            <p className="px-4 pb-5 text-sm text-ink-soft">
+              {filter === "due"
+                ? "Personne n'a de mensualité à relancer. 🎉"
+                : filter === "ok"
+                  ? "Aucun étudiant suivi n'est à jour pour le moment."
+                  : "Tous les étudiants approuvés ont déjà une échéance mensuelle."}
+            </p>
+          ) : (
+            <ul className="divide-y divide-line/60 border-t border-line">
+              {filter === "untracked" && (
+                <li className="px-4 py-3 text-xs text-ink-faint bg-surface-alt/30">
+                  Ces étudiants (inscrits avant les mensualités, ou formations gratuites) ne sont pas suivis : fixez leur échéance, ou enregistrez leur prochain paiement, pour les suivre.
+                </li>
+              )}
+              {shown.map(({ s, b }) => (
+                <li key={enrollmentId(s)} className="px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-60">
+                    <p className="text-sm font-bold text-ink truncate">
+                      {s.name || s.email}
+                      <span className="font-medium text-ink-soft"> · {languageLabel(s.langCode)}</span>
+                    </p>
+                    <p className="text-xs text-ink-faint truncate">
+                      {PLAN_LABEL[b.plan]} · {b.fee} $ par mois{s.matricule ? ` · ${s.matricule}` : ""}
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${STATE_BADGE[b.state]}`}>{STATE_TITLE[b.state]}</span>
+                      {b.state !== "untracked" && <span className="text-xs text-ink-soft">{billingText(b)}</span>}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 ml-auto">
+                    {b.state !== "untracked" && b.state !== "ok" && (
+                      <button onClick={() => remind(s)} disabled={busy === `remind-${enrollmentId(s)}`} className={btnGhost} title="Envoyer un rappel maintenant (notification et e-mail)">
+                        <BellRing size={15} /> Rappeler
+                      </button>
+                    )}
+                    <button onClick={() => onPayment(s)} className={btnGhost} title="Enregistrer un paiement reçu au bureau"><Plus size={15} /> Paiement</button>
+                    <button onClick={() => setDue(s, b.paidUntil)} className={btnGhost} title="Fixer ou corriger la date d'échéance"><CalendarClock size={15} /> <span className="hidden sm:inline">Échéance</span></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {rows.length > 0 && filter === "due" && dueCount > shown.length && <p className="px-4 py-2.5 text-xs text-ink-faint border-t border-line">{dueCount - shown.length} autre(s) non affichés.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+export default function FinanceTab({
+  students,
+  languageLabel,
+  onStudentsChanged,
+}: {
+  students: StudentRow[];
+  languageLabel: (code?: string) => string;
+  /** Called after something changed a student's due date, so the list of students is reloaded. */
+  onStudentsChanged?: () => void;
+}) {
+  const [fees, setFees] = useState<Fees>(DEFAULT_FEES);
+  useEffect(() => {
+    api("/api/admin/billing")
+      .then((r) => r.fees && setFees(r.fees))
+      .catch((e) => console.error("Tarifs mensuels non chargés (valeurs par défaut utilisées):", e));
+  }, []);
   const [lines, setLines] = useState<JournalLine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -316,7 +616,7 @@ export default function FinanceTab({ students, languageLabel }: { students: Stud
   const [typeFilter, setTypeFilter] = useState<"all" | EntryType>("all");
   const [accountFilter, setAccountFilter] = useState<"all" | Account>("all");
   const [q, setQ] = useState("");
-  const [modal, setModal] = useState<{ type: EntryType; line?: JournalLine } | null>(null);
+  const [modal, setModal] = useState<{ type: EntryType; line?: JournalLine; student?: StudentRow } | null>(null);
   const [notice, setNotice] = useState<{ text: string; receipt?: JournalLine } | null>(null);
   const [shown, setShown] = useState(40);
 
@@ -361,6 +661,7 @@ export default function FinanceTab({ students, languageLabel }: { students: Stud
     setModal(null);
     setNotice({ text: note ? `Opération enregistrée. ${note}` : "Opération enregistrée.", receipt: line.type === "income" && line.receiptNo ? line : undefined });
     load();
+    onStudentsChanged?.();
   };
 
   const run = async (url: string, init: RequestInit, okText: string) => {
@@ -501,6 +802,17 @@ export default function FinanceTab({ students, languageLabel }: { students: Stud
         </div>
       </section>
 
+      {/* Monthly tuition */}
+      <MonthlyPanel
+        students={students}
+        fees={fees}
+        setFees={setFees}
+        languageLabel={languageLabel}
+        onPayment={(s) => setModal({ type: "income", student: s })}
+        onChanged={() => onStudentsChanged?.()}
+        setNotice={setNotice}
+      />
+
       {/* Journal */}
       <section className="rounded-2xl border border-line bg-surface overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 p-3 border-b border-line bg-surface-alt/40">
@@ -590,7 +902,7 @@ export default function FinanceTab({ students, languageLabel }: { students: Stud
       </section>
 
       {modal && (
-        <EntryModal initial={modal} students={students} languageLabel={languageLabel} onClose={() => setModal(null)} onSaved={saved} />
+        <EntryModal initial={modal} students={students} fees={fees} languageLabel={languageLabel} onClose={() => setModal(null)} onSaved={saved} />
       )}
     </div>
   );

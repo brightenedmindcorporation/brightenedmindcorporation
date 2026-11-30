@@ -22,6 +22,7 @@ export const TYPES: { id: EntryType; label: string; plural: string }[] = [
 
 export const INCOME_CATEGORIES = [
   "Frais d'inscription",
+  "Mensualité",
   "Frais de niveau",
   "Certificat",
   "BM Communication",
@@ -47,6 +48,9 @@ export const EXPENSE_CATEGORIES = [
 
 export const WITHDRAWAL_CATEGORIES = ["Retrait de la direction", "Avance", "Remboursement", "Autre retrait"];
 
+/** A payment of tuition: it covers a number of months and moves the student's due date forward. */
+export const isMonthlyCategory = (category?: string) => category === "Frais d'inscription" || category === "Mensualité";
+
 export const categoriesFor = (type: EntryType): string[] =>
   type === "income" ? INCOME_CATEGORIES : type === "expense" ? EXPENSE_CATEGORIES : type === "withdrawal" ? WITHDRAWAL_CATEGORIES : ["Transfert entre comptes"];
 
@@ -70,6 +74,9 @@ export interface JournalLine {
   studentUid?: string;
   langCode?: string;
   matricule?: string;
+  /** Tuition payment: months covered and the student's new due date. */
+  months?: number;
+  paidUntil?: string;
   voided?: boolean;
   voidReason?: string;
   createdAt?: string;
@@ -155,6 +162,7 @@ export function receiptHtml(l: JournalLine): string {
     ["Reçu de", l.party || "—"],
     ...(l.matricule ? ([["Student ID", l.matricule]] as [string, string][]) : []),
     ["Pour", `${l.category}${l.description ? ` — ${l.description}` : ""}`],
+    ...(l.months ? ([["Période payée", `${l.months} mois${l.paidUntil ? ` · prochaine échéance le ${prettyDate(l.paidUntil)}` : ""}`]] as [string, string][]) : []),
     ["Mode de paiement", accountLabel(l.account)],
     ["Date", prettyDate(l.date)],
   ];

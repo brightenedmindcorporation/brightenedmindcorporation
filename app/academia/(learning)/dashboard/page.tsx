@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { billingText, type Billing } from "@/lib/academy/billing";
 import { Lock, MessageSquarePlus, Paperclip, X, BookText, ChevronDown } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
@@ -30,6 +32,8 @@ interface Enrollment {
   status?: string;
   matricule?: string;
   studyDays?: number;
+  suspendedFor?: string;
+  billing?: Billing;
 }
 
 interface StudentData {
@@ -439,6 +443,34 @@ export default function Dashboard() {
             )}
           </div>
         )}
+
+        {/* Mensualité : à payer bientôt, en retard ou impayée (un rappel clair, jamais une surprise) */}
+        {(student?.enrollments ?? [])
+          .filter((e) => e.billing && ["soon", "late", "blocked"].includes(e.billing.state) && (e.status === "Approved" || e.suspendedFor === "payment"))
+          .map((e) => {
+            const label = findProgramByCode(e.langCode)?.label ?? getOtherProgramLabel(e.langCode) ?? e.langCode;
+            const b = e.billing!;
+            const urgent = b.state !== "soon";
+            return (
+              <div
+                key={`billing-${e.langCode}`}
+                className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${urgent ? "border-red-600/40 bg-red-500/10" : "border-amber-600/40 bg-amber-500/10"}`}
+              >
+                <div className="min-w-0">
+                  <p className={`text-sm font-bold ${urgent ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>
+                    {b.state === "blocked" ? `${label} : accès suspendu, mensualité impayée` : b.state === "late" ? `${label} : mensualité en retard` : `${label} : mensualité à payer bientôt`}
+                  </p>
+                  <p className="text-sm text-ink-soft mt-0.5">{billingText(b)} · {b.fee} $ par mois</p>
+                </div>
+                <Link
+                  href={`/paiement?lang=${encodeURIComponent(e.langCode)}`}
+                  className="glow-accent bg-gradient-to-br from-red-600 to-red-900 hover:from-red-500 hover:to-red-800 text-white text-sm font-bold px-5 min-h-[44px] rounded-xl inline-flex items-center justify-center shrink-0"
+                >
+                  Payer ma mensualité
+                </Link>
+              </div>
+            );
+          })}
 
         {/* Demandes de formation en cours + ajout d'une formation avec le même compte */}
         {(student?.enrollments ?? []).some((e) => e.status && e.status !== "Approved") && (

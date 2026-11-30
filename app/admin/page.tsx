@@ -35,8 +35,7 @@ import {
   FileText,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import FinanceTab from "@/components/admin/FinanceTab";
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import FinanceTab from "@/components/admin/FinanceTab";import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { availableLanguages, findProgramByCode, programLevels } from "@/content/curriculum";
 import { getOtherProgramLabel, isOtherProgramCode as isOtherCode, otherPrograms } from "@/content/programs";
 
@@ -2153,6 +2152,13 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
                     </p>
                     {s.statusReason && s.status !== "Approved" && <p className="text-sm text-ink-soft">Motif : {s.statusReason}</p>}
                     {s.accessUntil && <p className="text-sm text-ink-soft">Accès jusqu&apos;au <b className="text-ink">{s.accessUntil}</b></p>}
+                    {s.kind === "enrollment" && s.paidUntil && (
+                      <p className="text-sm text-ink-soft">
+                        Mensualité : prochaine échéance le <b className={s.paidUntil < new Date().toISOString().slice(0, 10) ? "text-red-600 dark:text-red-400" : "text-ink"}>{s.paidUntil}</b>
+                        {s.suspendedFor === "payment" ? " · suspendu pour impayé" : s.paidUntil < new Date().toISOString().slice(0, 10) ? " · en retard" : ""}
+                        <button onClick={() => setTab("payments")} className="ml-2 min-h-[40px] font-semibold text-red-700 dark:text-red-300 underline">Voir les mensualités</button>
+                      </p>
+                    )}
                     {s.changedFrom && <p className="text-sm text-ink-soft">Ancienne formation : {languageLabel(s.changedFrom.langCode)}{s.changedFrom.matricule ? ` (${s.changedFrom.matricule})` : ""}</p>}
 
                     {/* What needs attention */}
@@ -2683,7 +2689,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
         {tab === "backups" && <BackupTab />}
 
         {/* ================= PAYMENTS TAB ================= */}
-        {tab === "payments" && <FinanceTab students={students} languageLabel={languageLabel} />}
+        {tab === "payments" && <FinanceTab students={students} languageLabel={languageLabel} onStudentsChanged={fetchStudents} />}
 
         {/* ================= ANNOUNCEMENTS TAB ================= */}
         {tab === "announcements" && <AnnouncementsTab refreshKey={annRefresh} />}

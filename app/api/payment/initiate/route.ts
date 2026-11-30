@@ -2,15 +2,29 @@ import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { confirmPayment } from "@/lib/academy/payments";
 import { isFlexPayConfigured, initiateFlexPayPayment } from "@/lib/academy/flexpay";
+import { DEFAULT_FEES, clampMonths, feeFor } from "@/lib/academy/billing";
+import { getFees } from "@/lib/academy/billingServer";
 
 export async function POST(request: Request) {
   try {
-    const { amount, currency, phone, studentName, studentEmail, courseName, uid, langCode, level, method } =
+    const { currency, phone, studentName, studentEmail, courseName, uid, langCode, level, method, studyDays: clientStudyDays, months: rawMonths } =
       await request.json();
 
     if (!uid || !langCode) {
       return NextResponse.json({ error: "uid et langCode sont requis" }, { status: 400 });
     }
+
+    // The amount is never taken from the browser: it is the monthly fee of the student's plan
+    // (standard or intensive) times the number of months being paid.
+    const months = clampMonths(rawMonths);
+    let studyDays: number = clientStudyDays === 5 ? 5 : 3;
+    let fees = DEFAULT_FEES;
+    if (isAdminConfigured()) {
+      const enrollment = await getAdminDb().collection("enrollments").doc(`${uid}_${langCode}`).get();
+      if (enrollment.exists) studyDays = enrollment.data()?.studyDays === 5 ? 5 : 3;
+      fees = await getFees();
+    }
+    const amount = feeFor(studyDays, fees) * months;
 
     const reference = `BM-${Date.now()}`;
 
@@ -21,7 +35,8 @@ export async function POST(request: Request) {
         langCode,
         level: level ?? 1,
         studentName: studentName ?? null,
-        amount: amount ?? null,
+        amount,
+        months,
         currency: currency || "USD",
         phone: phone ?? null,
         status: "pending",
@@ -43,7 +58,7 @@ export async function POST(request: Request) {
           amount,
           currency: currency || "USD",
           phone,
-          description: `Paiement Formation ${courseName} - ${studentName}`,
+          description: `Paiement Formation ${courseName} - ${studentName} (${months} mois)`,
           callbackUrl,
           type: method === "card" ? "2" : "1",
         });

@@ -29,6 +29,8 @@ function LoginForm() {
   // Stay signed in on this browser (the default); unchecked on a shared computer, the session ends with the browser.
   const [remember, setRemember] = useState(true);
   const [loginError, setLoginError] = useState<string | null>(null);
+  // Program whose monthly fee is unpaid (shows a "Payer ma mensualité" link under the error).
+  const [payLang, setPayLang] = useState<string | null>(null);
 
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
@@ -81,6 +83,7 @@ function LoginForm() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setPayLang(null);
 
     try {
       setLoading(true);
@@ -115,6 +118,13 @@ function LoginForm() {
       const approved = enrollments.filter((en: any) => en.status === "Approved");
 
       if (approved.length === 0) {
+        const unpaid = enrollments.find((en: any) => en.status === "Suspended" && en.suspendedFor === "payment");
+        if (unpaid) {
+          // Suspended for an unpaid month: the way back is the payment page (the student is signed in).
+          setPayLang(unpaid.langCode);
+          setLoginError("Votre accès est suspendu car votre mensualité n'est pas payée. Payez-la : votre accès est rétabli dès que le paiement est reçu.");
+          return;
+        }
         setLoginError(
           enrollments.some((en: any) => en.status === "Suspended" || en.status === "Expired")
             ? "Votre accès a été suspendu ou est terminé. Contactez l'administration pour le rétablir."
@@ -235,6 +245,11 @@ function LoginForm() {
         {loginError && (
           <div className="mb-4 p-3 bg-red-950 border border-red-800 text-red-200 text-sm rounded-lg">
             {loginError}
+            {payLang && (
+              <Link href={`/paiement?lang=${encodeURIComponent(payLang)}`} className="mt-3 inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold">
+                Payer ma mensualité
+              </Link>
+            )}
           </div>
         )}
 

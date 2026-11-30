@@ -8,6 +8,7 @@ import { sendWithText } from "@/lib/mailText";
 import { greeting } from "@/lib/salutation";
 import { logActivitySafe, localDay } from "@/lib/activityLog";
 import { findStuckQuizzes } from "@/lib/alerts";
+import { runBillingSweep, type BillingSweepResult } from "@/lib/academy/billingServer";
 
 const ADMIN_EMAIL = "brightenedmindcorporation@gmail.com";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.com";
@@ -211,6 +212,7 @@ export interface DailyResult {
   ran: boolean;
   reason?: string;
   reminders?: { sent: number; skipped: number };
+  billing?: BillingSweepResult;
   weeklyReport?: boolean;
 }
 
@@ -240,6 +242,13 @@ export async function runDailyJob(force = false): Promise<DailyResult> {
   try {
     const settings = await getReminderSettings();
     if (settings.enabled) result.reminders = await sendReminders(settings);
+
+    // Monthly tuition: reminders before and after the due date, then the suspension (not tied to the activity-reminder switch).
+    try {
+      result.billing = await runBillingSweep();
+    } catch (error) {
+      console.error("Billing check failed (non-fatal):", error);
+    }
 
     const localDate = new Date(Date.now() + 2 * 3600_000);
     const isMonday = localDate.getUTCDay() === 1;
