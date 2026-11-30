@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { ACCOUNTS, categoriesFor, isMonthlyCategory, type Account, type Currency, type EntryType, type JournalLine } from "@/lib/finance";
+import { ACCOUNTS, categoriesFor, isMonthlyCategory, type Account, type Currency, type EntryType, type JournalLine, type PaymentDetails } from "@/lib/finance";
 import { clampMonths } from "@/lib/academy/billing";
 import { getFees, monthsPaidPatch, notifyReinstated, revertMonths } from "@/lib/academy/billingServer";
 
@@ -42,6 +42,28 @@ const iso = (v: any): string | undefined => {
 
 const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
+/** Mobile money / bank details: only the fields that belong to the account, trimmed; nothing for cash. */
+function cleanDetails(raw: any, account: Account): PaymentDetails | null {
+  if (account !== "mobile" && account !== "bank") return null;
+  const source = raw && typeof raw === "object" ? raw : {};
+  const keys = account === "mobile" ? ["operator", "phone", "reference"] : ["bankName", "reference", "accountRef"];
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    const value = text(source[key], 80);
+    if (value) out[key] = value;
+  }
+  return Object.keys(out).length ? (out as PaymentDetails) : null;
+}
+
+/** The same transaction reference twice on one account is almost always a double entry. */
+async function assertNewReference(details: PaymentDetails | null, account: Account, exceptId?: string) {
+  const reference = details?.reference;
+  if (!reference) return;
+  const snap = await getAdminDb().collection("ledger").where("details.reference", "==", reference).get();
+  const clash = snap.docs.find((d) => d.id !== exceptId && d.data().account === account && !d.data().voided);
+  if (clash) throw new HttpError(`Cette référence est déjà enregistrée (${clash.data().receiptNo || "une autre opération"}). Vérifiez qu'il ne s'agit pas d'un doublon.`, 409);
+}
+
 /** Validates the fields of a manual entry (shared by create and edit). */
 function cleanEntry(body: any) {
   const type = body.type as EntryType;
@@ -64,7 +86,7 @@ function cleanEntry(body: any) {
   const description = text(body.description, 300);
   const party = text(body.party, 120);
   if (type === "income" && !party && !body.studentUid) throw new HttpError("Indiquez qui a payé.");
-  return { type, account, toAccount: toAccount ?? null, amount, currency, date, category, description, party };
+  return { type, account, toAccount: toAccount ?? null, amount, currency, date, category, description, party, details: cleanDetails(body.details, account) };
 }
 
 function ledgerLine(id: string, d: any): JournalLine {
@@ -84,6 +106,7 @@ function ledgerLine(id: string, d: any): JournalLine {
     studentUid: d.studentUid || undefined,
     langCode: d.langCode || undefined,
     matricule: d.matricule || undefined,
+    details: d.details || undefined,
     months: d.months || undefined,
     paidUntil: d.paidUntilAfter || undefined,
     voided: Boolean(d.voided),
@@ -108,6 +131,7 @@ function paymentLine(id: string, d: any): JournalLine {
     description: `${d.langCode ? `Paiement en ligne (${d.langCode})` : "Paiement en ligne"}${d.months > 1 ? ` · ${d.months} mois` : ""}`,
     months: d.months || undefined,
     paidUntil: d.paidUntilAfter || undefined,
+    details: d.operator || d.phone || d.transactionId ? { operator: d.operator || undefined, phone: d.phone || undefined, reference: d.transactionId || undefined } : undefined,
     party: d.studentName || "",
     date: when.slice(0, 10),
     studentUid: d.uid || undefined,
@@ -155,6 +179,7 @@ export async function POST(request: Request) {
     const admin = await requireAdmin(request);
     const body = await request.json();
     const entry = cleanEntry(body);
+    await assertNewReference(entry.details, entry.account);
     const db = getAdminDb();
 
     const studentUid = text(body.studentUid, 128);
@@ -216,6 +241,7 @@ export async function PATCH(request: Request) {
       patch = { voided: false, voidReason: FieldValue.delete(), voidedAt: FieldValue.delete() };
     } else {
       patch = { ...cleanEntry({ ...current, ...body }), editedAt: new Date() };
+      await assertNewReference(patch.details, patch.account, id);
       if (current.type !== patch.type) throw new HttpError("Le type d'une opération ne peut pas être changé : annulez-la et recréez-la.");
     }
 

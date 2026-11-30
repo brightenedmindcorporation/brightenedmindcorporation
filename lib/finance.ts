@@ -55,6 +55,43 @@ export const isMonthlyCategory = (category?: string) => category === "Frais d'in
 export const categoriesFor = (type: EntryType): string[] =>
   type === "income" ? INCOME_CATEGORIES : type === "expense" ? EXPENSE_CATEGORIES : type === "withdrawal" ? WITHDRAWAL_CATEGORIES : ["Transfert entre comptes"];
 
+export const MOBILE_OPERATORS = ["M-Pesa", "Orange Money", "Airtel Money", "Afrimoney", "Autre"];
+export const BANK_SUGGESTIONS = ["Rawbank", "Equity BCDC", "TMB", "Ecobank", "Access Bank", "Afriland First Bank", "Sofibanque", "FBNBank"];
+
+/** What identifies a payment made through mobile money or a bank (cash has no such details). */
+export interface PaymentDetails {
+  /** Mobile money operator (Airtel Money, M-Pesa…). */
+  operator?: string;
+  /** Mobile money number of the payer (or of the person paid). */
+  phone?: string;
+  /** Transaction ID (mobile money) or transfer / deposit slip number (bank). */
+  reference?: string;
+  bankName?: string;
+  /** Bank account of the payer (or of the person paid). */
+  accountRef?: string;
+}
+
+/** The detail lines to show for a payment (receipt, journal): none for cash. */
+export function detailRows(l: { account: Account; type: EntryType; details?: PaymentDetails }): [string, string][] {
+  const d = l.details || {};
+  const out: [string, string][] = [];
+  const person = l.type === "income" ? "du payeur" : "du bénéficiaire";
+  if (l.account === "mobile" || l.account === "online") {
+    if (d.operator) out.push(["Opérateur", d.operator]);
+    if (d.phone) out.push([`Numéro ${person}`, d.phone]);
+    if (d.reference) out.push(["Référence de la transaction", d.reference]);
+  } else if (l.account === "bank") {
+    if (d.bankName) out.push(["Banque", d.bankName]);
+    if (d.reference) out.push(["Référence / n° de bordereau", d.reference]);
+    if (d.accountRef) out.push([`Compte ${person}`, d.accountRef]);
+  }
+  return out;
+}
+
+/** Short text for the journal: "Airtel Money · Réf. ABC123". */
+export const detailsSummary = (l: { details?: PaymentDetails }) =>
+  [l.details?.operator || l.details?.bankName, l.details?.reference ? `Réf. ${l.details.reference}` : ""].filter(Boolean).join(" · ");
+
 export const accountLabel = (id?: string) => ACCOUNTS.find((a) => a.id === id)?.label ?? id ?? "";
 export const typeLabel = (id?: string) => TYPES.find((t) => t.id === id)?.label ?? id ?? "";
 
@@ -75,6 +112,8 @@ export interface JournalLine {
   studentUid?: string;
   langCode?: string;
   matricule?: string;
+  /** Mobile money / bank details (operator, number, reference…). */
+  details?: PaymentDetails;
   /** Tuition payment: months covered and the student's new due date. */
   months?: number;
   paidUntil?: string;
@@ -136,7 +175,7 @@ export const prettyDate = (iso?: string) => {
 const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 export function toCsv(lines: JournalLine[]): string {
-  const head = ["Date", "Type", "Catégorie", "Description", "Personne", "Compte", "Vers le compte", "Montant", "Devise", "N° reçu", "Origine", "État"];
+  const head = ["Date", "Type", "Catégorie", "Description", "Personne", "Compte", "Vers le compte", "Détails du paiement", "Montant", "Devise", "N° reçu", "Origine", "État"];
   const rows = lines.map((l) => [
     l.date,
     typeLabel(l.type),
@@ -145,6 +184,7 @@ export function toCsv(lines: JournalLine[]): string {
     l.party,
     accountLabel(l.account),
     l.toAccount ? accountLabel(l.toAccount) : "",
+    detailRows(l).map(([k, v]) => `${k} : ${v}`).join(" ; "),
     l.amount,
     l.currency,
     l.receiptNo || "",
@@ -165,6 +205,7 @@ export function receiptHtml(l: JournalLine): string {
     ["Pour", `${l.category}${l.description ? ` — ${l.description}` : ""}`],
     ...(l.months ? ([["Période payée", `${l.months} mois${l.paidUntil ? ` · prochaine échéance le ${prettyDate(l.paidUntil)}` : ""}`]] as [string, string][]) : []),
     ["Mode de paiement", accountLabel(l.account)],
+    ...detailRows(l),
     ["Date", prettyDate(l.date)],
   ];
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Reçu ${esc(l.receiptNo || "")}</title>

@@ -35,7 +35,11 @@ import {
   accountLabel,
   balances,
   categoriesFor,
+  BANK_SUGGESTIONS,
+  MOBILE_OPERATORS,
   counts,
+  detailRows,
+  detailsSummary,
   isMonthlyCategory,
   money,
   periodTotals,
@@ -129,6 +133,12 @@ interface FormState {
   student: StudentRow | null;
   /** Tuition payments: number of months covered. */
   months: number;
+  /** Mobile money / bank details. */
+  operator: string;
+  phone: string;
+  reference: string;
+  bankName: string;
+  accountRef: string;
 }
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -195,6 +205,11 @@ function EntryModal({
     party: editing?.party ?? initial.student?.name ?? initial.student?.email ?? "",
     student: initial.student ?? null,
     months: 1,
+    operator: editing?.details?.operator ?? "",
+    phone: editing?.details?.phone ?? "",
+    reference: editing?.details?.reference ?? "",
+    bankName: editing?.details?.bankName ?? "",
+    accountRef: editing?.details?.accountRef ?? "",
   }));
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
@@ -242,6 +257,8 @@ function EntryModal({
         party: form.party,
         ...(form.student ? { studentUid: form.student.uid, langCode: form.student.langCode, matricule: form.student.matricule } : {}),
         ...(tuition ? { months: form.months } : {}),
+        // Only the details of the chosen account are kept by the server (none for cash).
+        details: { operator: form.operator, phone: form.phone, reference: form.reference, bankName: form.bankName, accountRef: form.accountRef },
       };
       const result = editing
         ? await api("/api/admin/finance", { method: "PATCH", body: JSON.stringify({ id: editing.id, ...payload }) })
@@ -344,6 +361,41 @@ function EntryModal({
             <Field label={form.type === "income" ? "Reçu dans quel compte ?" : "Sorti de quel compte ?"}>
               <Segmented value={form.account} options={MANUAL_ACCOUNTS.map((a) => ({ id: a.id, label: a.label, icon: ACCOUNT_ICON[a.id] }))} onChange={(v) => set("account", v)} />
             </Field>
+          )}
+
+          {form.type !== "transfer" && form.account === "mobile" && (
+            <div className="rounded-xl border border-line bg-surface-alt/50 p-3 space-y-3">
+              <p className="text-sm font-semibold text-ink">Détails du mobile money <span className="font-normal text-ink-faint">· à noter pour retrouver le paiement</span></p>
+              <Field label="Opérateur">
+                <Segmented value={form.operator} options={MOBILE_OPERATORS.map((o) => ({ id: o, label: o }))} onChange={(v) => set("operator", v)} />
+              </Field>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label={form.type === "income" ? "Numéro du payeur" : "Numéro du bénéficiaire"}>
+                  <input inputMode="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+243 99 000 00 00" className={inputCls} />
+                </Field>
+                <Field label="Référence de la transaction" hint="Le code (ID) reçu par SMS après le paiement">
+                  <input value={form.reference} onChange={(e) => set("reference", e.target.value)} placeholder="Ex. PP261130.1234.A56789" className={inputCls} />
+                </Field>
+              </div>
+            </div>
+          )}
+
+          {form.type !== "transfer" && form.account === "bank" && (
+            <div className="rounded-xl border border-line bg-surface-alt/50 p-3 space-y-3">
+              <p className="text-sm font-semibold text-ink">Détails de la banque <span className="font-normal text-ink-faint">· à noter pour retrouver le paiement</span></p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label="Banque">
+                  <input list="bm-banks" value={form.bankName} onChange={(e) => set("bankName", e.target.value)} placeholder="Ex. Rawbank" className={inputCls} />
+                  <datalist id="bm-banks">{BANK_SUGGESTIONS.map((b) => <option key={b} value={b} />)}</datalist>
+                </Field>
+                <Field label="Référence ou n° de bordereau" hint="Le numéro du virement ou du dépôt">
+                  <input value={form.reference} onChange={(e) => set("reference", e.target.value)} placeholder="Ex. VIR-2026-004512" className={inputCls} />
+                </Field>
+              </div>
+              <Field label={form.type === "income" ? "Compte du payeur (facultatif)" : "Compte du bénéficiaire (facultatif)"}>
+                <input value={form.accountRef} onChange={(e) => set("accountRef", e.target.value)} placeholder="Numéro de compte ou nom du titulaire" className={inputCls} />
+              </Field>
+            </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -650,7 +702,7 @@ export default function FinanceTab({
     return inPeriod.filter((l) => {
       if (typeFilter !== "all" && l.type !== typeFilter) return false;
       if (accountFilter !== "all" && l.account !== accountFilter && l.toAccount !== accountFilter) return false;
-      if (needle && !`${l.party} ${l.description} ${l.category} ${l.receiptNo || ""} ${l.matricule || ""}`.toLowerCase().includes(needle)) return false;
+      if (needle && !`${l.party} ${l.description} ${l.category} ${l.receiptNo || ""} ${l.matricule || ""} ${detailRows(l).map(([, v]) => v).join(" ")}`.toLowerCase().includes(needle)) return false;
       return true;
     });
   }, [inPeriod, typeFilter, accountFilter, q]);
@@ -867,6 +919,7 @@ export default function FinanceTab({
                     </p>
                     <p className="flex flex-wrap gap-1.5 mt-1">
                       {l.receiptNo && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-surface-alt border border-line text-ink-soft">{l.receiptNo}</span>}
+                      {detailsSummary(l) && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400">{detailsSummary(l)}</span>}
                       {l.source === "online" && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-500">En ligne</span>}
                       {l.status === "pending" && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">En attente</span>}
                       {l.test && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">Test · non compté</span>}

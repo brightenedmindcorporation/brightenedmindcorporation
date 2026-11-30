@@ -129,6 +129,7 @@ export default function PaymentPage() {
           months,
           studyDays,
           method: selectedMethod,
+          operator,
         }),
       });
 

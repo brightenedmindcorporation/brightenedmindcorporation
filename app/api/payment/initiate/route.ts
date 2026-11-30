@@ -5,9 +5,11 @@ import { isFlexPayConfigured, initiateFlexPayPayment } from "@/lib/academy/flexp
 import { DEFAULT_FEES, clampMonths, feeFor } from "@/lib/academy/billing";
 import { getFees } from "@/lib/academy/billingServer";
 
+const OPERATOR_LABELS: Record<string, string> = { mpesa: "M-Pesa", orange: "Orange Money", airtel: "Airtel Money", afrimoney: "Afrimoney" };
+
 export async function POST(request: Request) {
   try {
-    const { currency, phone, studentName, studentEmail, courseName, uid, langCode, level, method, studyDays: clientStudyDays, months: rawMonths } =
+    const { currency, phone, studentName, studentEmail, courseName, uid, langCode, level, method, operator: rawOperator, studyDays: clientStudyDays, months: rawMonths } =
       await request.json();
 
     if (!uid || !langCode) {
@@ -39,6 +41,9 @@ export async function POST(request: Request) {
         months,
         currency: currency || "USD",
         phone: phone ?? null,
+        // How the student paid (shown on the receipt and in the journal).
+        method: method === "card" ? "card" : "mobile",
+        operator: method === "card" ? "Carte / banque" : OPERATOR_LABELS[String(rawOperator)] ?? null,
         status: "pending",
         // No real gateway yet: the payment is only simulated, so it must never count as money received.
         ...(isFlexPayConfigured() ? {} : { simulated: true }),
