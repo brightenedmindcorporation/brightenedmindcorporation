@@ -109,6 +109,7 @@ function ledgerLine(id: string, d: any): JournalLine {
     details: d.details || undefined,
     months: d.months || undefined,
     paidUntil: d.paidUntilAfter || undefined,
+    cycleStart: d.cycleStart || undefined,
     voided: Boolean(d.voided),
     voidReason: d.voidReason || undefined,
     createdAt: iso(d.createdAt),
@@ -193,15 +194,18 @@ export async function POST(request: Request) {
     // A tuition payment taken at the desk counts like an online one: the enrolment is marked as paid and its due
     // date moves forward by the months paid (it is never approved by it). Other fees only mark it as paid.
     let enrollmentMarked = false;
-    let tuition: { months: number; before?: string; after: string; reinstated: boolean } | null = null;
+    let tuition: { months: number; before?: string; after: string; reinstated: boolean; stillBlocked: boolean; cycleStart?: string } | null = null;
+    // Optional: the day the months are counted from (the course start), when the student pays later than they started.
+    const cycleRaw = text(body.cycleStart, 10);
+    const cycleStart = /^\d{4}-\d{2}-\d{2}$/.test(cycleRaw) && !isNaN(new Date(`${cycleRaw}T12:00:00`).getTime()) ? cycleRaw : undefined;
     if (entry.type === "income" && studentUid && langCode && /^(Frais|Mensualité)/.test(entry.category)) {
       const enrollmentRef = db.collection("enrollments").doc(`${studentUid}_${langCode}`);
       const snap = await enrollmentRef.get();
       if (snap.exists) {
         if (isMonthlyCategory(entry.category)) {
-          const result = monthsPaidPatch(snap.data(), { months: clampMonths(body.months), fees: await getFees(), paymentRef: ref.id, method: entry.account, by: admin });
+          const result = monthsPaidPatch(snap.data(), { months: clampMonths(body.months), fees: await getFees(), paymentRef: ref.id, method: entry.account, by: admin, from: cycleStart });
           await enrollmentRef.set(result.patch, { merge: true });
-          tuition = { months: result.months, before: result.before, after: result.after, reinstated: result.reinstated };
+          tuition = { months: result.months, before: result.before, after: result.after, reinstated: result.reinstated, stillBlocked: result.stillBlocked, cycleStart };
           if (result.reinstated) await notifyReinstated(studentUid, langCode, result.after);
         } else {
           await enrollmentRef.set({ paid: true, paidAt: new Date().toISOString(), paymentRef: ref.id, paidMethod: entry.account }, { merge: true });
@@ -210,13 +214,13 @@ export async function POST(request: Request) {
       }
     }
 
-    const monthsInfo = tuition ? { months: tuition.months, paidUntilBefore: tuition.before ?? null, paidUntilAfter: tuition.after } : {};
+    const monthsInfo = tuition ? { months: tuition.months, paidUntilBefore: tuition.before ?? null, paidUntilAfter: tuition.after, ...(tuition.cycleStart ? { cycleStart: tuition.cycleStart } : {}) } : {};
     const description = entry.description || (tuition ? `${tuition.months} mois payé${tuition.months > 1 ? "s" : ""}` : "");
     const doc = { ...entry, description, ...link, ...monthsInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin };
     await ref.set(doc);
 
     const line = ledgerLine(ref.id, doc);
-    return NextResponse.json({ line, enrollmentMarked, paidUntil: tuition?.after ?? null, reinstated: tuition?.reinstated ?? false });
+    return NextResponse.json({ line, enrollmentMarked, paidUntil: tuition?.after ?? null, reinstated: tuition?.reinstated ?? false, stillBlocked: tuition?.stillBlocked ?? false });
   } catch (error) {
     return fail(error);
   }
@@ -254,7 +258,7 @@ export async function PATCH(request: Request) {
         const enrollmentRef = getAdminDb().collection("enrollments").doc(enrollmentId);
         const enrollment = await enrollmentRef.get();
         if (enrollment.exists) {
-          const result = monthsPaidPatch(enrollment.data(), { months: current.months, fees: await getFees(), paymentRef: id, method: current.account });
+          const result = monthsPaidPatch(enrollment.data(), { months: current.months, fees: await getFees(), paymentRef: id, method: current.account, from: current.cycleStart });
           await enrollmentRef.set(result.patch, { merge: true });
           patch.paidUntilBefore = result.before ?? null;
           patch.paidUntilAfter = result.after;

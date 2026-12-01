@@ -133,6 +133,8 @@ interface FormState {
   student: StudentRow | null;
   /** Tuition payments: number of months covered. */
   months: number;
+  /** Tuition payments: day the months are counted from (course start); empty = automatic. */
+  cycleStart: string;
   /** Mobile money / bank details. */
   operator: string;
   phone: string;
@@ -205,6 +207,7 @@ function EntryModal({
     party: editing?.party ?? initial.student?.name ?? initial.student?.email ?? "",
     student: initial.student ?? null,
     months: 1,
+    cycleStart: "",
     operator: editing?.details?.operator ?? "",
     phone: editing?.details?.phone ?? "",
     reference: editing?.details?.reference ?? "",
@@ -256,7 +259,7 @@ function EntryModal({
         description: form.description,
         party: form.party,
         ...(form.student ? { studentUid: form.student.uid, langCode: form.student.langCode, matricule: form.student.matricule } : {}),
-        ...(tuition ? { months: form.months } : {}),
+        ...(tuition ? { months: form.months, ...(form.cycleStart ? { cycleStart: form.cycleStart } : {}) } : {}),
         // Only the details of the chosen account are kept by the server (none for cash).
         details: { operator: form.operator, phone: form.phone, reference: form.reference, bankName: form.bankName, accountRef: form.accountRef },
       };
@@ -266,7 +269,7 @@ function EntryModal({
       onSaved(
         result.line,
         result.paidUntil
-          ? `Prochaine échéance de l'étudiant : ${prettyIso(result.paidUntil)}${result.reinstated ? " · son accès est rétabli" : ""}.`
+          ? `Prochaine échéance de l'étudiant : ${prettyIso(result.paidUntil)}${result.reinstated ? " · son accès est rétabli" : ""}.${result.stillBlocked ? " Attention : cette échéance est déjà dépassée de plus que le délai de grâce, l'accès reste fermé. Choisissez une date de début plus récente." : ""}`
           : result.enrollmentMarked
             ? "L'inscription de l'étudiant est marquée comme payée."
             : undefined
@@ -342,9 +345,18 @@ function EntryModal({
           {tuition && form.student && (
             <Field
               label="Nombre de mois payés"
-              hint={`${PLAN_LABEL[planOf(form.student.studyDays)]} : ${monthlyFee} $ par mois. Nouvelle échéance : ${prettyIso(newPaidUntil(form.student.paidUntil, form.months, todayIso(), fees.graceDays))}${form.student.paidUntil ? ` (actuelle : ${prettyIso(form.student.paidUntil)})` : ""}.`}
+              hint={`${PLAN_LABEL[planOf(form.student.studyDays)]} : ${monthlyFee} $ par mois. Nouvelle échéance : ${prettyIso(form.cycleStart ? addMonths(form.cycleStart, form.months) : newPaidUntil(form.student.paidUntil, form.months, todayIso(), fees.graceDays))}${form.student.paidUntil ? ` (actuelle : ${prettyIso(form.student.paidUntil)})` : ""}.`}
             >
               <Segmented value={String(form.months)} options={MONTH_CHOICES.map((m) => ({ id: String(m), label: `${m} mois` }))} onChange={(v) => set("months", Number(v))} />
+            </Field>
+          )}
+
+          {tuition && form.student && (
+            <Field
+              label={form.student.paidUntil ? "Compter les mois à partir du… (facultatif)" : "Date de début des cours (facultatif)"}
+              hint="Laissez vide : l'échéance se calcule depuis le jour du paiement. Si l'étudiant a commencé plus tôt et paie plus tard, mettez ici le jour où il a commencé : la prochaine échéance (et les rappels) suivront cette date, pas le jour du paiement."
+            >
+              <input type="date" value={form.cycleStart} onChange={(e) => set("cycleStart", e.target.value)} className={inputCls} />
             </Field>
           )}
 

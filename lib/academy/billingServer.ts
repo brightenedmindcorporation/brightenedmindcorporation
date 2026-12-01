@@ -7,7 +7,7 @@ import { mailFrom } from "@/lib/mailFrom";
 import { sendWithText } from "@/lib/mailText";
 import { greeting } from "@/lib/salutation";
 import { findProgramByCode } from "@/content/curriculum";
-import { DEFAULT_FEES, addDays, billingOf, cleanFees, clampMonths, daysBetween, newPaidUntil, prettyIso, todayIso, type Billing, type Fees } from "@/lib/academy/billing";
+import { DEFAULT_FEES, addDays, addMonths, billingOf, cleanFees, clampMonths, daysBetween, newPaidUntil, prettyIso, todayIso, type Billing, type Fees } from "@/lib/academy/billing";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.com";
 
@@ -33,14 +33,18 @@ const programLabel = (code?: string) => findProgramByCode(code ?? "")?.label ?? 
  */
 export function monthsPaidPatch(
   enrollment: Record<string, any> | undefined,
-  opts: { months: number; fees: Fees; paymentRef: string; method?: string; now?: Date; by?: string }
+  opts: { months: number; fees: Fees; paymentRef: string; method?: string; now?: Date; by?: string; from?: string }
 ) {
   const now = opts.now ?? new Date();
   const today = now.toISOString().slice(0, 10);
   const months = clampMonths(opts.months);
   const before: string | undefined = typeof enrollment?.paidUntil === "string" ? enrollment.paidUntil : undefined;
-  const after = newPaidUntil(before, months, today, opts.fees.graceDays);
-  const reinstated = enrollment?.status === "Suspended" && enrollment?.suspendedFor === "payment";
+  // `from` = the date the months are counted from (the day the course started), chosen by the administration
+  // when the student pays later than they started: the due date then follows the start, not the payment day.
+  const after = opts.from ? addMonths(opts.from, months) : newPaidUntil(before, months, today, opts.fees.graceDays);
+  // A due date already past its grace period would shut the access again at the next sign-in: no reinstatement then.
+  const stillBlocked = billingOf({ paidUntil: after, studyDays: enrollment?.studyDays }, opts.fees, today).state === "blocked";
+  const reinstated = enrollment?.status === "Suspended" && enrollment?.suspendedFor === "payment" && !stillBlocked;
   const patch: Record<string, any> = {
     paid: true,
     paidAt: now.toISOString(),
@@ -59,7 +63,7 @@ export function monthsPaidPatch(
         }
       : {}),
   };
-  return { patch, before, after, months, reinstated };
+  return { patch, before, after, months, reinstated, stillBlocked };
 }
 
 /** Tells the student their access is back (best effort). */

@@ -117,6 +117,8 @@ export interface JournalLine {
   /** Tuition payment: months covered and the student's new due date. */
   months?: number;
   paidUntil?: string;
+  /** Day the paid months are counted from (the course start), when chosen by hand. */
+  cycleStart?: string;
   voided?: boolean;
   voidReason?: string;
   createdAt?: string;
@@ -203,7 +205,7 @@ export function receiptHtml(l: JournalLine): string {
     ["Reçu de", l.party || "—"],
     ...(l.matricule ? ([["Student ID", l.matricule]] as [string, string][]) : []),
     ["Pour", `${l.category}${l.description ? ` — ${l.description}` : ""}`],
-    ...(l.months ? ([["Période payée", `${l.months} mois${l.paidUntil ? ` · prochaine échéance le ${prettyDate(l.paidUntil)}` : ""}`]] as [string, string][]) : []),
+    ...(l.months ? ([["Période payée", `${l.months} mois${l.cycleStart ? ` à partir du ${prettyDate(l.cycleStart)}` : ""}${l.paidUntil ? ` · prochaine échéance le ${prettyDate(l.paidUntil)}` : ""}`]] as [string, string][]) : []),
     ["Mode de paiement", accountLabel(l.account)],
     ...detailRows(l),
     ["Date", prettyDate(l.date)],
