@@ -12,6 +12,7 @@ export const BACKUP_COLLECTIONS = [
   "students",
   "enrollments",
   "progress",
+  "quizAttempts",
   "certificates",
   "certificateReservations",
   "payments",

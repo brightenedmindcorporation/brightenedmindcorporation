@@ -241,11 +241,25 @@ export function mergeServerProgress(langSlug: string, level: number, server: Ser
     merged.completedQuizzes = merged.completedQuizzes.filter((x) => x !== id);
     if (done) merged.completedQuizzes.push(id);
   }
-  if (server.adminFinal) {
-    merged.finalQuizScore = server.finalQuizScore ?? null;
+  // The server corrects the quizzes and keeps the first hand-in as THE result: whatever this device holds for a quiz
+  // the server knows (another device, a cleared browser, a score typed by hand in the page's storage) gives way to it.
+  for (const key of Object.keys(server.quizScores ?? {})) {
+    const id = Number(key);
+    if (!Number.isInteger(id)) continue;
+    merged.quizScores[id] = server.quizScores![key];
+    const done = (server.completedQuizzes ?? []).map(num).includes(id);
+    merged.completedQuizzes = merged.completedQuizzes.filter((x) => x !== id);
+    if (done) merged.completedQuizzes.push(id);
+    const when = server.completedAt?.[key];
+    if (when) merged.completedAt[id] = when;
+    else delete merged.completedAt[id];
+    if (server.quizParts?.[key]) merged.quizParts[key] = server.quizParts[key];
+  }
+  merged.completedQuizzes.sort((x, y) => x - y);
+  if (server.adminFinal || typeof server.finalQuizScore === "number") {
+    merged.finalQuizScore = typeof server.finalQuizScore === "number" ? server.finalQuizScore : null;
     merged.finalQuizPassed = Boolean(server.finalQuizPassed);
-  } else if (server.finalQuizPassed && !local.finalQuizPassed && typeof server.finalQuizScore === "number") {
-    merged.finalQuizScore = server.finalQuizScore;
+    if (server.quizParts?.final) merged.quizParts.final = server.quizParts.final;
   }
 
   saveProgress(langSlug, level, merged);

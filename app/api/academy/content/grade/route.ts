@@ -1,18 +1,19 @@
 import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
-import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
+import { isAdminConfigured } from "@/lib/firebase-admin";
 import { accessError, privateJson, requireContentAccess } from "@/lib/academy/contentAccess";
 import { correctAnswers } from "@/lib/academy/contentServer";
+import { evaluateAttempt, hasRecordedResult, recordFirstAttempt } from "@/lib/academy/quizResults";
 
 export const dynamic = "force-dynamic";
 
 /**
- * POST { lang, level, key, answers?, dialogueAnswers? } — the correct answers of a quiz, given once the student has
- * handed in their own: they are not part of the quiz sent to the browser any more, so reading the page's code
- * no longer reveals them.
+ * POST { lang, level, key, answers?, dialogueAnswers? } — the correction of a quiz.
  *
- * The first hand-in of a quiz is the one that counts (the others are practice): it is recorded here, with the
- * answers given. A request without answers ("show me the correction again") is only answered when that first
- * hand-in already exists.
+ * The correct answers are not part of the quiz sent to the browser: they are given here once the student has handed
+ * in their own. The FIRST hand-in of a quiz is the one that counts: the server computes the mark and records the
+ * result (score, parts, passed or not) in the student's progress; a browser can no longer send its own scores.
+ * Later hand-ins are practice and change nothing. A request without answers ("show me the correction again") is
+ * only answered when a result already exists.
  */
 export async function POST(request: Request) {
   if (rateLimited(request, "content-grade", 60, 10 * 60_000)) return tooManyRequests();
@@ -27,31 +28,21 @@ export async function POST(request: Request) {
     const correct = correctAnswers(lang, level, key);
     if (!correct) return privateJson({ error: "Quiz introuvable." }, 404);
 
-    const asList = (v: unknown, size: number) => (Array.isArray(v) ? v.slice(0, size).map((x) => String(x ?? "").slice(0, 300)) : null);
+    const asList = (v: unknown, size: number) => (Array.isArray(v) ? Array.from({ length: size }, (_, i) => String(v[i] ?? "").slice(0, 300)) : null);
     const answers = asList(body.answers, correct.quiz.length);
     const dialogueAnswers = asList(body.dialogueAnswers, correct.dialogue.length);
+    const record = isAdminConfigured() && access.role === "student";
 
-    let first = true;
-    if (isAdminConfigured() && access.role === "student") {
-      const ref = getAdminDb().collection("quizAttempts").doc(`${access.uid}_${lang}_${level}_${key}`);
-      const existing = await ref.get();
-      first = !existing.exists;
-      if (first) {
-        if (!answers) return privateJson({ error: "Remettez d'abord vos réponses pour voir la correction." }, 403);
-        await ref.set({
-          uid: access.uid,
-          lang,
-          level,
-          key: String(key),
-          answers,
-          dialogueAnswers: dialogueAnswers ?? [],
-          score: answers.filter((a, i) => a === correct.quiz[i]).length,
-          total: correct.quiz.length,
-          at: new Date().toISOString(),
-        });
-      }
+    // Correction shown again: only for a quiz whose result the server already holds.
+    if (!answers) {
+      if (record && !(await hasRecordedResult(access.uid, lang, level, key))) return privateJson({ error: "Remettez d'abord vos réponses pour voir la correction." }, 403);
+      return privateJson({ ...correct, first: false });
     }
-    return privateJson({ ...correct, first });
+
+    const result = evaluateAttempt(lang, level, key, answers, dialogueAnswers);
+    if (!result) return privateJson({ error: "Quiz introuvable." }, 404);
+    const first = record ? await recordFirstAttempt(access.uid, lang, level, key, result, answers, dialogueAnswers ?? []) : true;
+    return privateJson({ ...correct, first, result: { right: result.right, total: result.total, percent: result.percent, passed: result.passed, parts: result.parts } });
   } catch (error) {
     return accessError(error);
   }

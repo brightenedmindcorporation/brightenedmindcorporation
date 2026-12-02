@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { sendLevelInvitation } from "@/lib/academy/levelInvite";
 
 export async function POST(request: Request) {
   try {
@@ -25,36 +24,27 @@ export async function POST(request: Request) {
     }
     const union = (a: unknown, b: unknown) =>
       Array.from(new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])).sort((x: any, y: any) => x - y);
-    const adminScored: number[] = Array.isArray(existing.adminScored) ? existing.adminScored : [];
+    // THE RESULTS ARE THE SERVER'S: scores, quizzes passed, marks, the final quiz, the dates they were achieved. They are
+    // written by the correction (/api/academy/content/grade) and by the administration, and a device can no longer send
+    // them. What a device still reports is pacing and practice: lessons studied or opened, attempt counts.
     const merged = {
       ...progress,
       studiedLessons: union(existing.studiedLessons, progress.studiedLessons),
-      completedQuizzes: union(existing.completedQuizzes, progress.completedQuizzes).filter((id: number) => !adminScored.includes(id)),
-      unlockedLessons: union(existing.unlockedLessons, progress.unlockedLessons),
-      adminScored,
+      // Lessons opened by hand are the administration's decision (a device never adds to them).
+      unlockedLessons: Array.isArray(existing.unlockedLessons) ? existing.unlockedLessons : [],
+      completedQuizzes: Array.isArray(existing.completedQuizzes) ? [...existing.completedQuizzes].sort((x: number, y: number) => x - y) : [],
+      quizScores: existing.quizScores || {},
+      quizParts: existing.quizParts || {},
+      completedAt: existing.completedAt || {},
+      finalQuizScore: typeof existing.finalQuizScore === "number" ? existing.finalQuizScore : null,
+      finalQuizPassed: Boolean(existing.finalQuizPassed),
+      adminScored: Array.isArray(existing.adminScored) ? existing.adminScored : [],
       adminFinal: Boolean(existing.adminFinal),
-      quizScores: { ...(progress.quizScores || {}) },
-      // The first attempt's parts are kept; the administration's marks and the teachers' marks are never taken from a device.
-      quizParts: { ...(progress.quizParts || {}), ...(existing.quizParts || {}) },
       adminPercent: existing.adminPercent || {},
-      completedAt: { ...(existing.completedAt || {}), ...(progress.completedAt || {}) },
-      finalQuizPassed: Boolean(existing.finalQuizPassed) || Boolean(progress.finalQuizPassed),
     } as Record<string, any>;
     delete merged.writingMarks;
-    // A score set by the administration keeps its value, date and pass/fail state.
-    for (const id of adminScored) {
-      if (existing.quizScores?.[id] !== undefined) merged.quizScores[id] = existing.quizScores[id];
-      if (existing.completedAt?.[id]) merged.completedAt[id] = existing.completedAt[id];
-      else delete merged.completedAt[id];
-      if ((existing.completedQuizzes || []).includes(id)) merged.completedQuizzes.push(id);
-    }
-    merged.completedQuizzes.sort((x: number, y: number) => x - y);
-    if (existing.adminFinal) {
-      merged.finalQuizScore = existing.finalQuizScore ?? null;
-      merged.finalQuizPassed = Boolean(existing.finalQuizPassed);
-    } else if (existing.finalQuizPassed && !progress.finalQuizPassed) {
-      merged.finalQuizScore = existing.finalQuizScore ?? progress.finalQuizScore ?? null;
-    }
+    // The certificate number is the one the server reserved (see /api/academy/certificates/number), never a device's own.
+    merged.certificateId = existing.certificateId ?? null;
 
     await ref.set(
       {
@@ -67,15 +57,8 @@ export async function POST(request: Request) {
       { merge: true }
     );
 
-    // Passing a level's final quiz invites the student to the next level (once).
-    if (progress?.finalQuizPassed === true) {
-      try {
-        await sendLevelInvitation(decoded.uid, String(langCode), Number(level));
-      } catch (inviteError) {
-        console.error("Level invitation failed (non-fatal):", inviteError);
-      }
-    }
-
+    // (The invitation to the next level is sent by the correction itself, when the server records a passed final quiz;
+    // a flag sent by a device can no longer trigger it.)
     return NextResponse.json({ status: "success" });
   } catch (error: any) {
     console.error("Error syncing progress:", error);
