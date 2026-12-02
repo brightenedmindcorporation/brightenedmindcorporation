@@ -22,6 +22,8 @@ export interface Lesson {
   speakingTopic: string;
   /** Practice sentences for the writing lab. Added by the server when it sends the lesson to a student. */
   exerciseSentences?: string[];
+  /** True when the lesson is not open for this student yet: the server then sends only its title, nothing else. */
+  locked?: boolean;
 }
 
 export interface QuizQuestion {
@@ -36,6 +38,8 @@ export interface Quiz {
   subtitle: string;
   questions: QuizQuestion[];
   passingScore: number;
+  /** True when the quiz is not open yet: no questions are sent. */
+  locked?: boolean;
 }
 
 export interface FinalQuiz {
@@ -43,6 +47,7 @@ export interface FinalQuiz {
   subtitle: string;
   questions: QuizQuestion[];
   passingScore: number;
+  locked?: boolean;
 }
 
 export interface LevelCurriculum {

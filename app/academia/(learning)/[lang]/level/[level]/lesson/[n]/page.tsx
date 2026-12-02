@@ -111,6 +111,19 @@ export default function LessonPage() {
       </main>
     );
   }
+  if (lesson?.locked) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">
+        <div>
+          <p className="text-2xl font-bold text-ink mb-2">Pas encore ouvert</p>
+          <p className="text-ink-soft max-w-md">Cette leçon s&apos;ouvre selon votre rythme d&apos;étude, après la réussite du quiz précédent. Si votre espace l&apos;affiche pourtant comme ouvert, reconnectez-vous ou contactez l&apos;administration.</p>
+          <a href="/academia/dashboard" className="inline-block mt-6 text-red-500 hover:text-red-400 font-semibold">
+            ← Retour au tableau de bord
+          </a>
+        </div>
+      </main>
+    );
+  }
   if (!lesson) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">

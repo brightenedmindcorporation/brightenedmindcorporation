@@ -46,7 +46,10 @@ async function api(url: string, init: RequestInit = {}) {
   return data;
 }
 
-const levels = new Map<string, Promise<LevelPayload>>();
+// What a student receives depends on how far they are (a lesson opens when its day comes, a quiz passed opens the next
+// one), so a level is only remembered for a minute and is forgotten as soon as a quiz has been handed in.
+const LEVEL_TTL_MS = 60_000;
+const levels = new Map<string, { at: number; promise: Promise<LevelPayload> }>();
 const translations = new Map<string, Record<string, string>>();
 const conversations = new Map<string, Dialogue>();
 const phonetics = new Map<string, Record<string, string>>();
@@ -56,7 +59,8 @@ const meaningOf: Record<string, string> = {};
 /** Loads (once per visit) the lessons of a level and remembers their translations and conversations. */
 export function loadLevel(langSlug: string, level: number): Promise<LevelPayload> {
   const key = `${langSlug}-${level}`;
-  let pending = levels.get(key);
+  const cached = levels.get(key);
+  let pending = cached && Date.now() - cached.at < LEVEL_TTL_MS ? cached.promise : undefined;
   if (!pending) {
     pending = api(`/api/academy/content/level?lang=${encodeURIComponent(langSlug)}&level=${level}`).then((payload: LevelPayload) => {
       translations.set(langSlug, { ...(translations.get(langSlug) ?? {}), ...payload.fr });
@@ -68,7 +72,7 @@ export function loadLevel(langSlug: string, level: number): Promise<LevelPayload
     });
     // A refusal or a network failure must not stick: the next visit tries again.
     pending.catch(() => levels.delete(key));
-    levels.set(key, pending);
+    levels.set(key, { at: Date.now(), promise: pending });
   }
   return pending;
 }
@@ -151,6 +155,9 @@ export interface Correction {
 }
 
 /** Hands in a quiz and gets the correct answers back (the first hand-in is the recorded one). Without answers: asks to see the correction again. */
-export function gradeQuiz(input: { lang: string; level: number; key: number | "final"; answers?: string[]; dialogueAnswers?: string[] }): Promise<Correction> {
-  return api("/api/academy/content/grade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+export async function gradeQuiz(input: { lang: string; level: number; key: number | "final"; answers?: string[]; dialogueAnswers?: string[] }): Promise<Correction> {
+  const correction: Correction = await api("/api/academy/content/grade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+  // A quiz handed in may open the next lesson: the level is fetched again the next time a page needs it.
+  if (input.answers) levels.clear();
+  return correction;
 }

@@ -10,6 +10,8 @@ import { findProgramBySlug } from "@/content/curriculum";
 export interface ContentAccess {
   uid: string;
   role: "admin" | "teacher" | "student";
+  /** The student's study track (3 or 5 days a week), which sets how fast the lessons open. */
+  studyDays?: number;
 }
 
 /**
@@ -62,7 +64,7 @@ export async function requireContentAccess(request: Request, langSlug: string, l
   if (typeof enrollment.accessUntil === "string" && enrollment.accessUntil < todayIso()) throw new AuthError("Votre accès à cette formation est terminé.", 403);
   if (billingOf(enrollment, await getFees(), todayIso()).state === "blocked") throw new AuthError("Mensualité impayée : payez-la pour rouvrir vos cours.", 403);
   if (level !== null && !canAccessLevel(enrollment, level)) throw new AuthError("Ce niveau n'est pas encore ouvert pour vous.", 403);
-  return { uid, role: "student" };
+  return { uid, role: "student", studyDays: Number(enrollment.studyDays) === 5 ? 5 : 3 };
 }
 
 /** A JSON answer that is never stored by a browser or a proxy (the lessons are for this person only). */

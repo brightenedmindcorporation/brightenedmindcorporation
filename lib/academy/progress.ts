@@ -12,6 +12,7 @@
 // structural improvement (no more key collisions, one JSON blob instead of
 // a dozen loose keys) rather than an anti-cheat fix.
 
+import { getCooldownDays } from "./pacing";
 import type { QuizPartsRecord } from "@/lib/academy/quizScoring";
 import { shortCode } from "@/lib/academy/shortCode";
 import { userScope } from "@/lib/academy/userScope";
@@ -77,9 +78,8 @@ function emptyProgress(): LevelProgress {
 // days, roughly matching "3 chapters/week" vs "5 chapters/week" over a
 // month-long level. Once a chapter unlocks it stays unlocked indefinitely
 // — missing a day never permanently locks a student out.
-export function getCooldownDays(studyDays?: number): number {
-  return studyDays === 5 ? 1 : 2;
-}
+// (The waiting days live in ./pacing.ts: the server uses the very same rule to decide which lessons to send.)
+export { getCooldownDays };
 
 function atMidnight(date: Date): Date {
   const d = new Date(date);

@@ -11,7 +11,7 @@ import spanish from "@/content/vocabulary/spanish.json";
 import portuguese from "@/content/vocabulary/portuguese.json";
 import swahili from "@/content/vocabulary/swahili.json";
 import { extractSpeechText } from "@/lib/academy/audioClips";
-import type { LevelCurriculum, QuizQuestion } from "@/content/curriculum/types";
+import type { Lesson, LevelCurriculum, QuizQuestion } from "@/content/curriculum/types";
 import type { Dialogue } from "@/content/dialogues/types";
 
 /**
@@ -84,12 +84,19 @@ function vocabularyHelp(langSlug: string, curriculum: LevelCurriculum): LevelPay
   return vocab;
 }
 
-const cache = new Map<string, string>();
+/** What a student may open now: the lessons (and so their quizzes) and, when every lesson is behind them, the final quiz. */
+export interface LevelScope {
+  lessons: Set<number>;
+  final: boolean;
+}
 
-/** The payload for a level, serialised once and kept (the lessons never change while the server runs). */
-export function levelPayloadJson(langSlug: string, level: number): string | null {
+const fullPayloads = new Map<string, LevelPayload>();
+const fullJson = new Map<string, string>();
+
+/** The whole level (what the administration and the teachers receive), built once and kept. */
+function fullPayload(langSlug: string, level: number): LevelPayload | null {
   const key = `${langSlug}-${level}`;
-  const hit = cache.get(key);
+  const hit = fullPayloads.get(key);
   if (hit) return hit;
   const curriculum = getLevelCurriculum(langSlug, level);
   if (!curriculum) return null;
@@ -115,8 +122,53 @@ export function levelPayloadJson(langSlug: string, level: number): string | null
     dialogues,
     vocab: vocabularyHelp(langSlug, curriculum),
   };
-  const json = JSON.stringify(payload);
-  cache.set(key, json);
+  fullPayloads.set(key, payload);
+  return payload;
+}
+
+/** A lesson that is not open yet: its title and nothing else (the level page still lists it, with its padlock). */
+const lockedLesson = (l: Lesson): Lesson => ({
+  id: l.id,
+  title: l.title,
+  subtitle: l.subtitle,
+  sections: [],
+  speakText: "",
+  videoTopic: "",
+  readingTitle: "",
+  reading: [],
+  readingSpeakText: "",
+  exercises: [],
+  speakingTopic: "",
+  locked: true,
+});
+
+/** The level as a student at this point of their course may see it: what is not open yet is not sent at all. */
+function restrict(langSlug: string, full: LevelPayload, scope: LevelScope): LevelPayload {
+  const c = full.curriculum;
+  const curriculum: LevelCurriculum = {
+    ...c,
+    lessons: c.lessons.map((l) => (scope.lessons.has(l.id) ? l : lockedLesson(l))),
+    quizzes: c.quizzes.map((q) => (scope.lessons.has(q.lessonId) ? q : { ...q, questions: [], locked: true })),
+    finalQuiz: scope.final ? c.finalQuiz : { ...c.finalQuiz, questions: [], locked: true },
+  };
+  const dialogues = Object.fromEntries(Object.entries(full.dialogues).filter(([k]) => (k === "final" ? scope.final : scope.lessons.has(Number(k)))));
+  return { curriculum, fr: frenchLines(langSlug, curriculum), dialogues, vocab: vocabularyHelp(langSlug, curriculum) };
+}
+
+/**
+ * The payload of a level as JSON. Without a scope: the whole level (administration, teachers). With one: only what
+ * that student has already opened (the rest of the level arrives as bare titles).
+ */
+export function levelPayloadJson(langSlug: string, level: number, scope?: LevelScope): string | null {
+  const full = fullPayload(langSlug, level);
+  if (!full) return null;
+  if (scope) return JSON.stringify(restrict(langSlug, full, scope));
+  const key = `${langSlug}-${level}`;
+  let json = fullJson.get(key);
+  if (!json) {
+    json = JSON.stringify(full);
+    fullJson.set(key, json);
+  }
   return json;
 }
 

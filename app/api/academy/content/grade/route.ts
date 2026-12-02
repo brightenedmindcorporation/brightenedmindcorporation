@@ -3,6 +3,7 @@ import { isAdminConfigured } from "@/lib/firebase-admin";
 import { accessError, privateJson, requireContentAccess } from "@/lib/academy/contentAccess";
 import { correctAnswers } from "@/lib/academy/contentServer";
 import { evaluateAttempt, hasRecordedResult, recordFirstAttempt } from "@/lib/academy/quizResults";
+import { studentScope } from "@/lib/academy/contentScope";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,11 @@ export async function POST(request: Request) {
     if (!/^[a-z]+$/.test(lang) || !Number.isInteger(level) || (key !== "final" && !Number.isInteger(key))) return privateJson({ error: "Paramètres invalides." }, 400);
 
     const access = await requireContentAccess(request, lang, level);
+    // A student can only hand in a quiz that is open for them (the same pace as the lessons).
+    if (access.role === "student") {
+      const scope = await studentScope(access.uid, lang, level, access.studyDays);
+      if (!scope || (key === "final" ? !scope.final : !scope.lessons.has(key))) return privateJson({ error: "Ce quiz n'est pas encore ouvert." }, 403);
+    }
     const correct = correctAnswers(lang, level, key);
     if (!correct) return privateJson({ error: "Quiz introuvable." }, 404);
 
