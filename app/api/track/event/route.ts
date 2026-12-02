@@ -1,3 +1,4 @@
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { bump, contentDocId, CONTENT_COLLECTION, type ContentKind } from "@/lib/contentStats";
@@ -11,6 +12,7 @@ const BOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexterna
 const CLICKS = new Set(["detail", "apply", "apply_page", "register", "whatsapp", "call", "devis", "link", "share"]);
 
 export async function POST(request: Request) {
+  if (rateLimited(request, "track-event", 120, 60000)) return tooManyRequests();
   try {
     if (!isAdminConfigured()) return NextResponse.json({ ok: false }, { status: 202 });
     const ua = request.headers.get("user-agent") || "";

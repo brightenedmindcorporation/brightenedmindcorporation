@@ -20,7 +20,7 @@ export interface GatewayCallbackPayload {
 
 export type ConfirmPaymentResult =
   | { ok: true; alreadyProcessed?: boolean }
-  | { ok: false; reason: "admin-not-configured" | "not-found" | "gateway-rejected" };
+  | { ok: false; reason: "admin-not-configured" | "not-found" | "gateway-rejected" | "amount-mismatch" };
 
 function isGatewaySuccess(status: string): boolean {
   const normalized = String(status).toUpperCase();
@@ -100,6 +100,7 @@ export async function confirmPayment(
     status: string;
     matricule?: string;
     months?: number;
+    amount?: number;
   };
 
   if (data.status === "paid") {
@@ -109,6 +110,12 @@ export async function confirmPayment(
   if (!isGatewaySuccess(payload.status)) {
     await paymentRef.update({ status: "failed", failedAt: new Date() });
     return { ok: false, reason: "gateway-rejected" };
+  }
+
+  // The amount the gateway says it received must be the amount that was asked: a smaller one never opens an access.
+  if (payload.amount != null && Number.isFinite(Number(payload.amount)) && typeof data.amount === "number" && Math.abs(Number(payload.amount) - data.amount) > 0.01) {
+    console.error(`[payments] Amount mismatch on ${reference}: asked ${data.amount}, gateway says ${payload.amount}`);
+    return { ok: false, reason: "amount-mismatch" };
   }
 
   const now = new Date();

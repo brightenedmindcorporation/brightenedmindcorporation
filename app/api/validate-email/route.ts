@@ -1,3 +1,4 @@
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { checkRealEmail } from "@/lib/emailValidation";
 
@@ -7,6 +8,7 @@ import { checkRealEmail } from "@/lib/emailValidation";
  * so skipping this call gains nothing).
  */
 export async function POST(request: Request) {
+  if (rateLimited(request, "validate-email", 30, 600000)) return tooManyRequests();
   try {
     const { email } = await request.json();
     const check = await checkRealEmail(email);

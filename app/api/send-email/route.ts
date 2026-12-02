@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       subject: "Inscription confirmée — Brightened Mind Academia",
       html: `
         <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; color: #333;">
-          <h2 style="color: #7a1f2b;">${esc(greeting(name, gender))}</h2>
+          <h2 style="color: #7a1f2b;">${greeting(name, gender)}</h2>
           <p>Bienvenue chez BM Academia ! Votre inscription a été approuvée. Voici le récapitulatif :</p>
           <p><b>Langue / formation :</b> ${esc(langLabel ?? "—")}</p>
           <p><b>Niveau :</b> ${esc(level ?? "—")}</p>

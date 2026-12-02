@@ -1,8 +1,10 @@
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { cookies } from "next/headers";
 import { createSessionCookie, SESSION_COOKIE } from "@/lib/academy/session";
 import { isAdminConfigured } from "@/lib/firebase-admin";
 
 export async function POST(req: Request) {
+  if (rateLimited(req, "session", 30, 600000)) return tooManyRequests();
   if (!isAdminConfigured()) {
     return Response.json(
       {

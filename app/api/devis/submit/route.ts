@@ -1,3 +1,5 @@
+import { refuseUpload } from "@/lib/uploadPolicy";
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { mailFrom } from "@/lib/mailFrom";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
@@ -18,6 +20,7 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
  * requester's address) or on WhatsApp using the phone number collected.
  */
 export async function POST(request: Request) {
+  if (rateLimited(request, "devis", 5, 600000)) return tooManyRequests();
   try {
     const form = await request.formData();
     const name = form.get("name")?.toString()?.trim();
@@ -35,6 +38,8 @@ export async function POST(request: Request) {
     let attachmentName: string | null = null;
     const attachmentFile = form.get("attachment");
     if (attachmentFile instanceof File && attachmentFile.size > 0) {
+      const refused = refuseUpload([attachmentFile]);
+      if (refused) return NextResponse.json({ error: refused }, { status: 400 });
       if (attachmentFile.size > MAX_FILE_BYTES) {
         return NextResponse.json({ error: "Le fichier dépasse la taille maximale autorisée (8 Mo)." }, { status: 400 });
       }

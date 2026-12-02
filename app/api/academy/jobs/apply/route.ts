@@ -1,3 +1,5 @@
+import { refuseUpload } from "@/lib/uploadPolicy";
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { mailFrom } from "@/lib/mailFrom";
 import { NextResponse } from "next/server";
 import dns from "node:dns/promises";
@@ -51,6 +53,7 @@ async function toAttachment(file: File) {
  * "Candidatures" tab after the email is long gone.
  */
 export async function POST(request: Request) {
+  if (rateLimited(request, "jobs", 5, 3600000)) return tooManyRequests();
   try {
     if (!isAdminConfigured()) {
       return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
@@ -96,6 +99,9 @@ export async function POST(request: Request) {
     const coverLetterFile = form.get("coverLetter");
     const referenceLetterFile = form.get("referenceLetter");
     const otherFiles = form.getAll("otherDocuments").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 5);
+
+    const refused = refuseUpload([cvFile, coverLetterFile, referenceLetterFile, ...otherFiles].filter((f): f is File => f instanceof File));
+    if (refused) return NextResponse.json({ error: refused }, { status: 400 });
 
     const attachments = [await toAttachment(cvFile)];
     if (coverLetterFile instanceof File && coverLetterFile.size > 0) {

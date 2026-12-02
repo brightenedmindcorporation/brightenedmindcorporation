@@ -5,6 +5,24 @@ const nextConfig: NextConfig = {
   // (heap limit hit since the project grew). Types are checked before every push
   // with `npm run typecheck`, so the host skips that step.
   typescript: { ignoreBuildErrors: true },
+  // Security headers on every page: the site cannot be shown inside another site (clickjacking), the browser
+  // does not guess file types, the address of a page is not leaked to other sites, and the browser is told to
+  // always use HTTPS. Camera and microphone stay allowed (reading practice, live classes).
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "geolocation=(), payment=(), usb=(), interest-cohort=()" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000" },
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [
       // www → the main domain (one canonical address for the site).

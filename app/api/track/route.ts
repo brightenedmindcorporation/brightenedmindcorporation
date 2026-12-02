@@ -1,3 +1,4 @@
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
@@ -42,6 +43,7 @@ function refKey(ref: string, host: string): string | null {
 }
 
 export async function POST(request: Request) {
+  if (rateLimited(request, "track", 120, 60000)) return tooManyRequests();
   try {
     if (!isAdminConfigured()) return NextResponse.json({ ok: false }, { status: 202 });
     const ua = request.headers.get("user-agent") || "";

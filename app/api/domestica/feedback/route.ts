@@ -1,3 +1,4 @@
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
 
 /** Public: stores the answers once per period (1 month / 3 months) and marks the follow-up as done. */
 export async function POST(request: Request) {
+  if (rateLimited(request, "domestica-feedback", 10, 600000)) return tooManyRequests();
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
     const body = await request.json().catch(() => ({}));

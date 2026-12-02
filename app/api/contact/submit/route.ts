@@ -1,3 +1,5 @@
+import { refuseUpload } from "@/lib/uploadPolicy";
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
@@ -14,6 +16,7 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024;
  * and never blocks the EmailJS send.
  */
 export async function POST(request: Request) {
+  if (rateLimited(request, "contact", 5, 600000)) return tooManyRequests();
   try {
     if (!isAdminConfigured()) {
       return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
@@ -33,6 +36,8 @@ export async function POST(request: Request) {
     let attachmentName: string | null = null;
     const attachmentFile = form.get("attachment");
     if (attachmentFile instanceof File && attachmentFile.size > 0) {
+      const refused = refuseUpload([attachmentFile]);
+      if (refused) return NextResponse.json({ error: refused }, { status: 400 });
       if (attachmentFile.size > MAX_FILE_BYTES) {
         return NextResponse.json({ error: "Le fichier dépasse la taille maximale autorisée (8 Mo)." }, { status: 400 });
       }

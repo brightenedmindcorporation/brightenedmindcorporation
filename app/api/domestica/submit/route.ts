@@ -1,3 +1,5 @@
+import { refuseUpload } from "@/lib/uploadPolicy";
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
@@ -20,6 +22,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * Stored in Firestore (`domesticaRequests`) for the administration, which is notified by the bell and by e-mail.
  */
 export async function POST(request: Request) {
+  if (rateLimited(request, "domestica", 5, 600000)) return tooManyRequests();
   try {
     // Candidates may attach documents (CV, certificates, references): the form is then sent as multipart.
     let body: any = {};
@@ -33,6 +36,8 @@ export async function POST(request: Request) {
       body = await request.json().catch(() => ({}));
     }
     if (clean(body.website)) return NextResponse.json({ status: "success" }); // honeypot: bots fill hidden fields
+    const refused = refuseUpload(files);
+    if (refused) return NextResponse.json({ error: refused }, { status: 400 });
 
     const kind = body.kind === "candidate" ? "candidate" : body.kind === "employer" ? "employer" : "";
     const name = clean(body.name, 120);

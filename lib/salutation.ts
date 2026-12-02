@@ -17,6 +17,7 @@ export function civility(gender?: unknown): string {
  */
 export function greeting(name: string | undefined | null, gender?: unknown, hello = "Bonjour"): string {
   const c = civility(gender);
-  const n = (name || "").trim();
+  // The result goes into HTML e-mails: a name typed with < > & " can never inject markup.
+  const n = (name || "").trim().replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch] as string);
   return `${hello}${c ? ` ${c}` : ""}${n ? ` ${n}` : ""},`;
 }

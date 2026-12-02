@@ -113,9 +113,11 @@ export default function PaymentPage() {
     try {
       const levelNumber = Number(String(current?.level ?? "").replace(/\D/g, "")) || 1;
 
+      const idToken = await user.getIdToken();
       const response = await fetch("/api/payment/initiate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // The server identifies the student from this token, never from what is written in the request.
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
         // The amount is not sent: the server computes it from the student's plan and the number of months.
         body: JSON.stringify({
           currency: "USD",

@@ -1,3 +1,4 @@
+import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
@@ -12,6 +13,7 @@ const BOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexterna
 const STEPS = new Set(["register_1", "register_2", "register_3", "register_done"]);
 
 export async function POST(request: Request) {
+  if (rateLimited(request, "track-funnel", 120, 60000)) return tooManyRequests();
   try {
     if (!isAdminConfigured()) return NextResponse.json({ ok: false }, { status: 202 });
     const ua = request.headers.get("user-agent") || "";

@@ -39,7 +39,9 @@ function LoginForm() {
 
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "/academia/dashboard";
+  // Only a page of this site: a link like /login?next=https://evil.example must never send the student elsewhere after sign-in.
+  const requestedNext = searchParams.get("next") || "";
+  const nextPath = /^\/(?![\/\\])[^\s]*$/.test(requestedNext) ? requestedNext : "/academia/dashboard";
   const requiredProgram = searchParams.get("program");
 
   // A student already signed in on this browser goes straight in: no password asked again.
