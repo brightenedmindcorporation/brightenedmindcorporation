@@ -1,5 +1,6 @@
 "use client";
 
+import { useLevel, frenchFor } from "@/lib/academy/contentClient";
 import { useAccessGuard } from "@/lib/academy/useAccessGuard";
 import { useActiveTime } from "@/lib/academy/useActiveTime";
 import { canAccessLevel } from "@/lib/academy/levelAccess";
@@ -8,9 +9,8 @@ import BackToLevel from "@/components/academy/BackToLevel";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { PenLine } from "lucide-react";
-import { getLesson, getLevelCurriculum } from "@/content/curriculum";
+import { findProgramBySlug } from "@/content/curriculum";
 import LessonRenderer from "@/components/academy/LessonRenderer";
-import { frenchFor } from "@/content/translations";
 import { isOfficeProgram } from "@/content/curriculum";
 import { useFrenchVisible } from "@/lib/academy/frenchHelp";
 import { getLevelProgress, isLessonUnlocked, markLessonStudied } from "@/lib/academy/progress";
@@ -32,12 +32,13 @@ export default function LessonPage() {
   const [checked, setChecked] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
 
-  const lesson = getLesson(langSlug, level, lessonId);
-  const curriculum = getLevelCurriculum(langSlug, level);
-  useAccessGuard(curriculum?.langCode, router);
+  const { curriculum, loading: courseLoading, error: courseError } = useLevel(langSlug, level);
+  const programCode = findProgramBySlug(langSlug)?.code;
+  const lesson = curriculum?.lessons.find((l) => l.id === lessonId) ?? null;
+  useAccessGuard(programCode, router);
 
   // Active time on this page, shown to the administration.
-  useActiveTime(unlocked && curriculum ? `${curriculum?.langCode}-${level}-lesson-${lessonId}` : null);
+  useActiveTime(unlocked && curriculum ? `${programCode}-${level}-lesson-${lessonId}` : null);
 
   useEffect(() => {
     let alive = true;
@@ -51,10 +52,10 @@ export default function LessonPage() {
       }
       const parsed = JSON.parse(savedStudent);
       const enrollment = (parsed.enrollments || []).find(
-        (e: any) => e.langCode === curriculum?.langCode && e.status === "Approved"
+        (e: any) => e.langCode === programCode && e.status === "Approved"
       );
       if (!enrollment) {
-        router.push(`/login?program=${curriculum?.langCode ?? ""}`);
+        router.push(`/login?program=${programCode ?? ""}`);
         return;
       }
       // A level is reachable from the one the student registered at, up to the highest the administration unlocked.
@@ -70,8 +71,9 @@ export default function LessonPage() {
       setUnlocked(true);
       // Count the lesson as studied (visible to the teacher and the admin).
       const updated = markLessonStudied(langSlug, level, lessonId);
-      if (updated && curriculum?.langCode) syncProgress(curriculum.langCode, level, updated);
-      logActivity("lesson_open", `Leçon ${lessonId} : ${lesson?.title ?? ""} (${curriculum?.langLabel ?? langSlug}, niveau ${level})`, { langCode: curriculum?.langCode, level, lessonId });
+      if (updated && programCode) syncProgress(programCode, level, updated);
+      // (The lesson itself may still be on its way from the server here: the title is only added when it is known.)
+      logActivity("lesson_open", `Leçon ${lessonId}${lesson?.title ? ` : ${lesson.title}` : ""} (${findProgramBySlug(langSlug)?.label ?? langSlug}, niveau ${level})`, { langCode: programCode, level, lessonId });
     } catch (error) {
       console.error("Erreur lors de la vérification de la session :", error);
       router.push("/login");
@@ -80,12 +82,35 @@ export default function LessonPage() {
     }
     };
     // Bring in what the server knows first (other devices, a lesson opened by the administration).
-    pullProgress(langSlug, curriculum?.langCode, level).then(run);
+    pullProgress(langSlug, programCode, level).then(run);
     return () => {
       alive = false;
     };
-  }, [router, langSlug, level, lessonId, base, curriculum?.langCode]);
+  }, [router, langSlug, level, lessonId, base, programCode]);
 
+  if (courseLoading) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-lg font-semibold text-ink-soft">Chargement du cours…</p>
+        </div>
+      </main>
+    );
+  }
+  if (courseError) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">
+        <div>
+          <p className="text-2xl font-bold text-ink mb-2">Accès impossible</p>
+          <p className="text-ink-soft">{courseError}</p>
+          <a href="/academia/dashboard" className="inline-block mt-6 text-red-500 hover:text-red-400 font-semibold">
+            ← Retour au tableau de bord
+          </a>
+        </div>
+      </main>
+    );
+  }
   if (!lesson) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">

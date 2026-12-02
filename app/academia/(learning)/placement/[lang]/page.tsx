@@ -6,9 +6,9 @@ import { useParams, useRouter } from "next/navigation";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { Headphones, Mic, Square, Play, BookOpenText, PenLine, ListChecks } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import { findProgramBySlug, getLevelCurriculum } from "@/content/curriculum";
+import { findProgramBySlug } from "@/content/curriculum";
 import { CharPalette, ImeTextarea } from "@/components/academy/ImeField";
-import { lessonChars, textLength } from "@/lib/academy/writingLab";
+import { textLength } from "@/lib/academy/writingLab";
 import { SPEECH_LANG } from "@/lib/academy/deviceSpeech";
 import { claimPlayback, releasePlayback } from "@/lib/academy/lessonAudioPlayer";
 import { sfx } from "@/lib/academy/sfx";
@@ -30,6 +30,7 @@ interface State {
   readAloud?: string;
   listening?: { url: string }[];
   writingMin?: { words: number; chars: number };
+  chinese?: { chars: string[]; corpus: string[] };
   level?: number | null;
   comment?: string | null;
 }
@@ -131,13 +132,7 @@ export default function PlacementPage() {
   }, [lang?.code]);
 
   // Chinese helpers (characters and words of level 1 for the built-in pinyin input).
-  const chinese = useMemo(() => {
-    if (!cjk) return null;
-    const lessons = getLevelCurriculum("chinese", 1)?.lessons ?? [];
-    const chars = Array.from(new Set(lessons.flatMap((l) => lessonChars(l))));
-    const corpus = lessons.flatMap((l) => [l.title, ...l.sections.flatMap((s) => s.body), ...l.reading]);
-    return { chars, corpus };
-  }, [cjk]);
+  const chinese = useMemo(() => (cjk ? state?.chinese ?? null : null), [cjk, state]);
 
   // ---- listening: the conversation as audio, two plays at most ----
   const [plays, setPlays] = useState(0);

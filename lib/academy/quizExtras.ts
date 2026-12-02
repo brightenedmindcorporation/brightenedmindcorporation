@@ -1,6 +1,6 @@
 import type { LevelCurriculum } from "@/content/curriculum/types";
 import { userScope } from "@/lib/academy/userScope";
-import { getDialogue } from "@/content/dialogues";
+import { getDialogue } from "@/lib/academy/contentClient";
 import { isOfficeProgram } from "@/content/curriculum";
 import { isCjkText, lessonChars, wordsOf } from "./writingLab";
 import type { QuizWriting, QuizParts } from "@/components/academy/QuizEngine";

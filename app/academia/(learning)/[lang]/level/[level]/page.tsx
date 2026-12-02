@@ -1,5 +1,6 @@
 "use client";
 
+import { useLevel } from "@/lib/academy/contentClient";
 import { useAccessGuard } from "@/lib/academy/useAccessGuard";
 import { canAccessLevel } from "@/lib/academy/levelAccess";
 import Link from "next/link";
@@ -7,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { Lock, TrendingUp, BookOpen, PenLine, GraduationCap, Trophy, Check, Play } from "lucide-react";
 import AcademyHeader from "../../../components/AcademyHeader";
-import { getLevelCurriculum, isOfficeProgram } from "@/content/curriculum";
+import { isOfficeProgram, findProgramBySlug } from "@/content/curriculum";
 import { refreshLoggedStudent } from "@/lib/academy/refreshEnrollments";
 import { fetchLiveSession } from "@/lib/academy/fetchLiveSession";
 import { pullProgress } from "@/lib/academy/progressSync";
@@ -25,8 +26,9 @@ export default function LevelOverviewPage() {
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
   const [studyDays, setStudyDays] = useState<number | undefined>(undefined);
 
-  const curriculum = getLevelCurriculum(langSlug, level);
-  useAccessGuard(curriculum?.langCode, router);
+  const { curriculum, loading: courseLoading, error: courseError } = useLevel(langSlug, level);
+  const programCode = findProgramBySlug(langSlug)?.code;
+  useAccessGuard(programCode, router);
 
   useEffect(() => {
     try {
@@ -37,13 +39,13 @@ export default function LevelOverviewPage() {
       }
       const parsed = JSON.parse(savedStudent);
       const enrollment = (parsed.enrollments || []).find(
-        (e: any) => e.langCode === curriculum?.langCode && e.status === "Approved"
+        (e: any) => e.langCode === programCode && e.status === "Approved"
       );
       if (!enrollment) {
         // La session active (ex. anglais) n'a pas cette langue (ex. français) :
         // on redemande une connexion spécifique à cette langue, plutôt que de
         // silencieusement renvoyer l'étudiant vers son ancien tableau de bord.
-        router.push(`/login?program=${curriculum?.langCode ?? ""}`);
+        router.push(`/login?program=${programCode ?? ""}`);
         return;
       }
       // A level is reachable from the one the student registered at, up to the highest the administration unlocked.
@@ -55,23 +57,46 @@ export default function LevelOverviewPage() {
       setStudyDays(enrollment.studyDays);
       setProgress(getLevelProgress(langSlug, level));
       // Then bring in what the server knows (another device, a lesson opened by the administration).
-      pullProgress(langSlug, curriculum?.langCode, level).then(() => setProgress(getLevelProgress(langSlug, level)));
+      pullProgress(langSlug, programCode, level).then(() => setProgress(getLevelProgress(langSlug, level)));
       // The admin may have changed the study plan since login.
       refreshLoggedStudent().then((updated) => {
-        const fresh = updated?.enrollments?.find((e: any) => e.langCode === curriculum?.langCode && e.status === "Approved");
+        const fresh = updated?.enrollments?.find((e: any) => e.langCode === programCode && e.status === "Approved");
         if (fresh) setStudyDays(fresh.studyDays);
       });
     } catch (error) {
       console.error("Erreur lors de la vérification de la session :", error);
       router.push("/login");
     }
-  }, [router, langSlug, level, curriculum?.langCode]);
+  }, [router, langSlug, level, programCode]);
 
   useEffect(() => {
     if (!curriculum) return;
     fetchLiveSession(curriculum.langCode, level).then(setLiveSession);
   }, [curriculum, level]);
 
+  if (courseLoading) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-lg font-semibold text-ink-soft">Chargement du cours…</p>
+        </div>
+      </main>
+    );
+  }
+  if (courseError) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">
+        <div>
+          <p className="text-2xl font-bold text-ink mb-2">Accès impossible</p>
+          <p className="text-ink-soft">{courseError}</p>
+          <a href="/academia/dashboard" className="inline-block mt-6 text-red-500 hover:text-red-400 font-semibold">
+            ← Retour au tableau de bord
+          </a>
+        </div>
+      </main>
+    );
+  }
   if (!curriculum) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">

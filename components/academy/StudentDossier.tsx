@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { X, CheckCircle2, XCircle, Circle, Award, Unlock, Lock, BadgeCheck, Printer, FolderOpen } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import { findProgramByCode, getLevelCurriculum } from "@/content/curriculum";
+import { findProgramByCode, programLevels } from "@/content/curriculum";
+import { loadLevel } from "@/lib/academy/contentClient";
+import type { LevelCurriculum } from "@/content/curriculum/types";
 import { summarizeLevel, type ProgressDoc } from "@/lib/academy/levelSummary";
 import { printDossier } from "@/lib/academy/dossierPrint";
 import type { PartLine, QuizMark } from "@/lib/academy/quizScoring";
@@ -197,6 +199,20 @@ export default function StudentDossier({
   canEditScores?: boolean;
 }) {
   const lang = findProgramByCode(student.langCode);
+  // The lessons of each level, fetched from the server (administration and teachers may read them all).
+  const [curricula, setCurricula] = useState<Record<number, LevelCurriculum>>({});
+  useEffect(() => {
+    if (!lang) return;
+    let alive = true;
+    for (const level of programLevels(lang.slug)) {
+      loadLevel(lang.slug, level)
+        .then((payload) => alive && setCurricula((prev) => ({ ...prev, [level]: payload.curriculum })))
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [lang?.slug]);
   const [busy, setBusy] = useState<string | null>(null);
   /** The detailed mark editor (one field per part of the quiz). */
   const [editing, setEditing] = useState<{ level: number; lessonId: number; label: string; mark: QuizMark } | null>(null);
@@ -283,7 +299,7 @@ Ses résultats actuels sont archivés, mais ses notes et ses leçons validées r
   const print = (wanted: number[]) => {
     if (!lang) return;
     const sections = wanted.flatMap((level) => {
-      const curriculum = getLevelCurriculum(lang.slug, level);
+      const curriculum = curricula[level];
       const progress = levels[String(level)] ?? levels[level as unknown as string];
       return curriculum && progress ? [{ level, curriculum, progress, summary: summarizeLevel(curriculum, progress) }] : [];
     });
@@ -348,7 +364,7 @@ Ses résultats actuels sont archivés, mais ses notes et ses leçons validées r
             <p className="text-ink-soft text-sm">Ce programme n'a pas de quiz à suivre.</p>
           ) : (
             [1, 2, 3].map((level) => {
-              const curriculum = getLevelCurriculum(lang.slug, level);
+              const curriculum = curricula[level];
               if (!curriculum) return null;
               const progress = levels[String(level)] ?? levels[level as unknown as string];
               if (!progress) {

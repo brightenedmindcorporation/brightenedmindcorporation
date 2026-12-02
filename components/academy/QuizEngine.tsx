@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { userScope } from "@/lib/academy/userScope";
 import { sfx } from "@/lib/academy/sfx";
 import { CheckCircle2, XCircle, RefreshCw, Headphones, ListChecks, PenLine, Mic } from "lucide-react";
@@ -45,6 +45,11 @@ interface QuizEngineProps {
   reading?: QuizReading;
   /** Where the unfinished answers are kept, so they survive a visit to the lesson. */
   persistKey?: string;
+  /**
+   * The correct answers are not part of the quiz sent to the browser: the server gives them once the answers are handed in
+   * (called without arguments to see the correction of a quiz already taken).
+   */
+  grade?: (answers?: string[], dialogueAnswers?: string[]) => Promise<{ quiz: string[]; dialogue: string[] }>;
 }
 
 function StepTitle({ n, icon: Icon, title, hint }: { n: number; icon: React.ComponentType<{ size?: number }>; title: string; hint: string }) {
@@ -131,7 +136,7 @@ function Questions({
   );
 }
 
-export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialogue, langSlug = "english", writing, reading, persistKey: sharedKey }: QuizEngineProps) {
+export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialogue, langSlug = "english", writing, reading, persistKey: sharedKey, grade }: QuizEngineProps) {
   // drafts belong to the signed-in student, not to the browser
   const persistKey = sharedKey ? `${sharedKey}_${typeof window === "undefined" ? "" : userScope()}` : undefined;
   const alreadyDone = alreadyScore !== null;
@@ -139,7 +144,18 @@ export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialog
   // were not part of it, or are not stored); a practice retake shows all.
   const [practice, setPractice] = useState(false);
   const withExtras = !alreadyDone || practice;
-  const useDialogue = withExtras ? dialogue : undefined;
+  const [solved, setSolved] = useState<{ quiz: string[]; dialogue: string[] } | null>(null);
+  const [grading, setGrading] = useState(false);
+  const [gradeError, setGradeError] = useState("");
+  const shownQuiz = useMemo(
+    () => (solved ? { ...quiz, questions: quiz.questions.map((q, i) => ({ ...q, answer: solved.quiz[i] ?? q.answer })) } : quiz),
+    [quiz, solved]
+  );
+  const shownDialogue = useMemo(
+    () => (solved && dialogue ? { ...dialogue, questions: dialogue.questions.map((q, i) => ({ ...q, answer: solved.dialogue[i] ?? q.answer })) } : dialogue),
+    [dialogue, solved]
+  );
+  const useDialogue = withExtras ? shownDialogue : undefined;
   const useWriting = withExtras ? writing : undefined;
   const useReading = withExtras ? reading : undefined;
   const [readingState, setReadingState] = useState(emptyReadingState);
@@ -191,6 +207,16 @@ export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialog
   const readingOk = !useReading || readingDone(readingState);
   const ready = allAnswered && writingOk && readingOk;
 
+  useEffect(() => {
+    if (!alreadyDone || !grade) return;
+    let alive = true;
+    grade().then((c) => alive && setSolved(c)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const select = (list: string[], set: (v: string[]) => void) => (i: number, option: string) => {
     if (submitted) return;
     sfx.tap();
@@ -199,10 +225,26 @@ export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialog
     set(updated);
   };
 
-  const submitQuiz = () => {
-    if (submitted || !ready) return;
-    const finalScore = answers.filter((answer, index) => answer === quiz.questions[index].answer).length;
-    const dScore = useDialogue ? dialogueAnswers.filter((a, i) => a === useDialogue.questions[i].answer).length : 0;
+  const submitQuiz = async () => {
+    if (submitted || !ready || grading) return;
+    // The server corrects (the answers are not in the page). A retake for practice reuses the correction already received.
+    let correct = solved;
+    if (!correct) {
+      if (!grade) return;
+      setGrading(true);
+      setGradeError("");
+      try {
+        correct = await grade(answers, useDialogue ? dialogueAnswers : []);
+        setSolved(correct);
+      } catch (error) {
+        setGradeError(error instanceof Error ? error.message : "La correction n'a pas pu être obtenue. Réessayez.");
+        setGrading(false);
+        return;
+      }
+      setGrading(false);
+    }
+    const finalScore = answers.filter((answer, index) => answer === correct!.quiz[index]).length;
+    const dScore = useDialogue ? dialogueAnswers.filter((a, i) => a === correct!.dialogue[i]).length : 0;
     setScore(finalScore);
     setDialogueScore(dScore);
     setSubmitted(true);
@@ -329,7 +371,7 @@ export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialog
         {(useDialogue || useWriting || useReading) && !stepping && (
           <StepTitle n={++step} icon={ListChecks} title="Questions du quiz" hint="Répondez à toutes les questions." />
         )}
-        <Questions questions={quiz.questions} answers={answers} submitted={submitted} onSelect={select(answers, setAnswers)} zh={langSlug === "chinese"} only={stepping ? (cur.kind === "question" ? cur.q : -1) : undefined} />
+        <Questions questions={shownQuiz.questions} answers={answers} submitted={submitted} onSelect={select(answers, setAnswers)} zh={langSlug === "chinese"} only={stepping ? (cur.kind === "question" ? cur.q : -1) : undefined} />
       </div>
 
       {useReading && (
@@ -359,14 +401,14 @@ export default function QuizEngine({ quiz, badge, alreadyScore, onSubmit, dialog
             </p>
             <button
               onClick={submitQuiz}
-              disabled={!ready}
+              disabled={!ready || grading}
               className={`w-full min-h-[60px] rounded-2xl font-bold text-lg transition-all shadow-xl ${
                 !ready
                   ? "bg-surface-alt text-ink-faint cursor-not-allowed border border-line"
                   : "glow-accent bg-gradient-to-br from-red-600 to-red-900 hover:from-red-500 hover:to-red-800 text-white shadow-red-950/60"
               }`}
             >
-              {!ready ? `À compléter : ${missing.join(", ")}` : badge ? `Submit ${badge} · Envoyer` : "Submit Quiz · Envoyer le quiz"}
+              {!ready ? `À compléter : ${missing.join(", ")}` : grading ? "Correction en cours…" : badge ? `Submit ${badge} · Envoyer` : "Submit Quiz · Envoyer le quiz"}
             </button>
           </div>
         ) : (

@@ -20,6 +20,8 @@ export interface Lesson {
   readingSpeakText: string;
   exercises: string[];
   speakingTopic: string;
+  /** Practice sentences for the writing lab. Added by the server when it sends the lesson to a student. */
+  exerciseSentences?: string[];
 }
 
 export interface QuizQuestion {

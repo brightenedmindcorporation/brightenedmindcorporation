@@ -4,7 +4,8 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer, canTeach, getCaller, isTeachersStudent } from "@/lib/teacherAuth";
 import { createNotification } from "@/lib/notifications";
 import { sendLevelInvitation } from "@/lib/academy/levelInvite";
-import { findProgramByCode, getLevelCurriculum } from "@/content/curriculum";
+import { findProgramByCode } from "@/content/curriculum";
+import { getLevelCurriculum } from "@/content/curriculum/registry";
 import { passesQuiz } from "@/lib/academy/quizScoring";
 
 export const dynamic = "force-dynamic";

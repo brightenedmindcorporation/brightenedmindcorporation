@@ -1,10 +1,11 @@
 "use client";
 
+import { useLevel } from "@/lib/academy/contentClient";
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { Trophy, XCircle, CheckCircle2 } from "lucide-react";
-import { getLevelCurriculum, findProgramBySlug } from "@/content/curriculum";
+import { findProgramBySlug } from "@/content/curriculum";
 import { pullProgress } from "@/lib/academy/progressSync";
 import { summarizeLevel } from "@/lib/academy/levelSummary";
 import { getLevelProgress, getOrCreateCertificateId } from "@/lib/academy/progress";
@@ -19,7 +20,8 @@ export default function CertificatePage() {
   const langSlug = params.lang;
   const level = Number(params.level);
 
-  const curriculum = getLevelCurriculum(langSlug, level);
+  const { curriculum, loading: courseLoading, error: courseError } = useLevel(langSlug, level);
+  const programCode = findProgramBySlug(langSlug)?.code;
   const langCode = findProgramBySlug(langSlug)?.code ?? "XX";
 
   const [studentName, setStudentName] = useState("");
@@ -30,6 +32,7 @@ export default function CertificatePage() {
   const [studentId, setStudentId] = useState("");
 
   useEffect(() => {
+    if (courseLoading) return;
     let alive = true;
     const run = () => {
     if (!alive) return;
@@ -41,10 +44,10 @@ export default function CertificatePage() {
 
     const student = JSON.parse(studentData);
     const enrollment = (student.enrollments || []).find(
-      (e: any) => e.langCode === curriculum?.langCode && e.status === "Approved"
+      (e: any) => e.langCode === programCode && e.status === "Approved"
     );
     if (!enrollment) {
-      router.push(`/login?program=${curriculum?.langCode ?? ""}`);
+      router.push(`/login?program=${programCode ?? ""}`);
       return;
     }
     setStudentName(student.name || "Student");
@@ -88,11 +91,11 @@ export default function CertificatePage() {
     });
     };
     // Scores set by the administration reach this device before the certificate is drawn.
-    pullProgress(langSlug, curriculum?.langCode, level).then(run);
+    pullProgress(langSlug, programCode, level).then(run);
     return () => {
       alive = false;
     };
-  }, [router, langSlug, level, curriculum, langCode]);
+  }, [router, langSlug, level, curriculum, langCode, courseLoading]);
 
   if (loading) {
     return (

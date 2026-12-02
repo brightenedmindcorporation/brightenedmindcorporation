@@ -1,17 +1,17 @@
 "use client";
 
+import { useLevel, getDialogue, gradeQuiz } from "@/lib/academy/contentClient";
 import { useAccessGuard } from "@/lib/academy/useAccessGuard";
 import { useActiveTime } from "@/lib/academy/useActiveTime";
 import { canAccessLevel } from "@/lib/academy/levelAccess";
 import Link from "next/link";
 import BackToLesson from "@/components/academy/BackToLesson";
 import { useParams, useRouter } from "next/navigation";
-import { getQuiz, getLevelCurriculum } from "@/content/curriculum";
+import { findProgramBySlug } from "@/content/curriculum";
 import QuizEngine from "@/components/academy/QuizEngine";
 import { getLevelProgress, isLessonUnlocked, recordQuizResult } from "@/lib/academy/progress";
 import { pullProgress, submitWritingForReview, syncProgress } from "@/lib/academy/progressSync";
 import { logActivity } from "@/lib/academy/activity";
-import { getDialogue } from "@/content/dialogues";
 import { quizReading, quizWriting, saveQuizParts } from "@/lib/academy/quizExtras";
 import { useEffect, useState } from "react";
 
@@ -22,9 +22,10 @@ export default function QuizPage() {
   const level = Number(params.level);
   const lessonId = Number(params.n);
 
-  const quiz = getQuiz(langSlug, level, lessonId);
-  const curriculum = getLevelCurriculum(langSlug, level);
-  useAccessGuard(curriculum?.langCode, router);
+  const { curriculum, loading: courseLoading, error: courseError } = useLevel(langSlug, level);
+  const programCode = findProgramBySlug(langSlug)?.code;
+  const quiz = curriculum?.quizzes.find((q) => q.lessonId === lessonId) ?? null;
+  useAccessGuard(programCode, router);
   const base = `/academia/${langSlug}/level/${level}`;
 
   const [checked, setChecked] = useState(false);
@@ -32,7 +33,7 @@ export default function QuizPage() {
   const [alreadyScore, setAlreadyScore] = useState<number | null>(null);
 
   // Active time on this page, shown to the administration.
-  useActiveTime(unlocked && curriculum ? `${curriculum?.langCode}-${level}-quiz-${lessonId}` : null);
+  useActiveTime(unlocked && curriculum ? `${programCode}-${level}-quiz-${lessonId}` : null);
 
   useEffect(() => {
     let alive = true;
@@ -46,10 +47,10 @@ export default function QuizPage() {
       }
       const parsed = JSON.parse(savedStudent);
       const enrollment = (parsed.enrollments || []).find(
-        (e: any) => e.langCode === curriculum?.langCode && e.status === "Approved"
+        (e: any) => e.langCode === programCode && e.status === "Approved"
       );
       if (!enrollment) {
-        router.push(`/login?program=${curriculum?.langCode ?? ""}`);
+        router.push(`/login?program=${programCode ?? ""}`);
         return;
       }
       // A level is reachable from the one the student registered at, up to the highest the administration unlocked.
@@ -73,12 +74,35 @@ export default function QuizPage() {
     }
     };
     // Bring in what the server knows first (other devices, a lesson opened by the administration).
-    pullProgress(langSlug, curriculum?.langCode, level).then(run);
+    pullProgress(langSlug, programCode, level).then(run);
     return () => {
       alive = false;
     };
-  }, [router, langSlug, level, lessonId, base, curriculum?.langCode]);
+  }, [router, langSlug, level, lessonId, base, programCode]);
 
+  if (courseLoading) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-lg font-semibold text-ink-soft">Chargement du cours…</p>
+        </div>
+      </main>
+    );
+  }
+  if (courseError) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">
+        <div>
+          <p className="text-2xl font-bold text-ink mb-2">Accès impossible</p>
+          <p className="text-ink-soft">{courseError}</p>
+          <a href="/academia/dashboard" className="inline-block mt-6 text-red-500 hover:text-red-400 font-semibold">
+            ← Retour au tableau de bord
+          </a>
+        </div>
+      </main>
+    );
+  }
   if (!quiz || !curriculum) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
@@ -120,6 +144,7 @@ export default function QuizPage() {
             dialogue={getDialogue(langSlug, level, lessonId) ?? undefined}
             writing={quizWriting(langSlug, curriculum, lessonId)}
             reading={quizReading(langSlug, curriculum, lessonId)}
+            grade={(answers, dialogueAnswers) => gradeQuiz({ lang: langSlug, level, key: lessonId, answers, dialogueAnswers })}
             onSubmit={(score, parts) => {
               // Only the first attempt is the result (and what the certificate shows); later ones are practice.
               const first = getLevelProgress(langSlug, level).quizScores[lessonId] === undefined;

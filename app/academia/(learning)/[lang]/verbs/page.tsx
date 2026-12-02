@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { BookText } from "lucide-react";
 import { availableLanguages } from "@/content/curriculum";
-import { getVerbReference } from "@/content/verbs";
+import type { VerbReference } from "@/content/verbs";
+import { fetchVerbReference } from "@/lib/academy/contentClient";
 import VerbsReference from "@/components/academy/VerbsReference";
 
 export default function VerbsPage() {
@@ -14,7 +15,20 @@ export default function VerbsPage() {
   const langSlug = params.lang;
 
   const langInfo = availableLanguages.find((l) => l.slug === langSlug);
-  const reference = langInfo ? getVerbReference(langInfo.code) : null;
+  // The verbs page is given by the server to the students of the language.
+  const [reference, setReference] = useState<VerbReference | null>(null);
+  const [referenceLoading, setReferenceLoading] = useState(true);
+  useEffect(() => {
+    if (!langInfo) return;
+    let alive = true;
+    fetchVerbReference(langSlug)
+      .then((r) => alive && setReference(r))
+      .catch(() => alive && setReference(null))
+      .finally(() => alive && setReferenceLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [langSlug, langInfo]);
 
   const [allowed, setAllowed] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -43,7 +57,7 @@ export default function VerbsPage() {
     }
   }, [router, langInfo?.code]);
 
-  if (!langInfo || !reference) {
+  if (!langInfo || (!referenceLoading && !reference)) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">
         <div>
@@ -57,7 +71,7 @@ export default function VerbsPage() {
     );
   }
 
-  if (!checked || !allowed) {
+  if (!checked || !allowed || referenceLoading || !reference) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
         <div className="flex flex-col items-center gap-3">

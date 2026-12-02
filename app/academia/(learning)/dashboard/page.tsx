@@ -8,7 +8,7 @@ import { Lock, MessageSquarePlus, Paperclip, X, BookText, ChevronDown } from "lu
 import { auth } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import AcademyHeader from "../components/AcademyHeader";
-import { getLevelCurriculum, availableLanguages, findProgramByCode, findProgramBySlug, isOfficeProgram, isLevelAvailable } from "@/content/curriculum";
+import { availableLanguages, findProgramByCode, findProgramBySlug, isOfficeProgram, isLevelAvailable } from "@/content/curriculum";
 import { isOtherProgramCode as isOtherCode, getOtherProgramLabel } from "@/content/programs";
 
 // A program without lessons or quizzes (Visuel, Logiciels). Bureautique has its own course, like a language.
@@ -24,7 +24,7 @@ import ProgressPanel from "@/components/academy/ProgressPanel";
 import ProfileAvatar, { AddPhotoHint, useProfileBrief } from "@/components/academy/ProfileAvatar";
 import { fetchLiveSession } from "@/lib/academy/fetchLiveSession";
 import { logActivity } from "@/lib/academy/activity";
-import { getVerbReference } from "@/content/verbs";
+import { fetchOutline, hasVerbReference, type OutlineLevel } from "@/lib/academy/contentClient";
 
 interface Enrollment {
   langCode: string;
@@ -60,6 +60,8 @@ export default function Dashboard() {
   const [levelRequesting, setLevelRequesting] = useState(false);
   const [lastLesson, setLastLesson] = useState<number>(1);
   const [progressStats, setProgressStats] = useState({ completed: 0, total: 12 });
+  // Level titles and lesson counts of the program (public headlines; the lessons themselves are fetched per level).
+  const [outline, setOutline] = useState<Record<string, OutlineLevel> | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -136,19 +138,19 @@ export default function Dashboard() {
     const langSlug = resolveLangSlug(activeEnrollment.langCode);
     const studentLevelNum = levelNumber(activeEnrollment.level);
     // Progress of the level the student is working on (not always level 1).
-    const level1 = getLevelCurriculum(langSlug, studentLevelNum);
-    const curriculumForLiveCheck = getLevelCurriculum(langSlug, studentLevelNum);
+    const programCode = findProgramBySlug(langSlug)?.code;
     let interval: ReturnType<typeof setInterval> | undefined;
-    if (curriculumForLiveCheck) {
+    if (programCode && isLevelAvailable(langSlug, studentLevelNum)) {
       const loadLiveSession = () => {
-        fetchLiveSession(curriculumForLiveCheck.langCode, studentLevelNum).then(setLiveSession);
+        fetchLiveSession(programCode, studentLevelNum).then(setLiveSession);
       };
       loadLiveSession();
       // Poll so the "Rejoindre" button appears/disappears on its own when
       // the admin starts or ends a live session, without a page reload.
       interval = setInterval(loadLiveSession, 30_000);
     }
-    const totalLessons = level1?.lessons.length ?? 12;
+    // 12 lessons until the program's plan has arrived (it gives the real number).
+    let totalLessons = 12;
 
     // Same count as the level page (lessons behind the furthest unlocked one count too), and refreshed from the server.
     let cancelled = false;
@@ -161,7 +163,18 @@ export default function Dashboard() {
       setProgressStats({ completed: Math.min(done.size, totalLessons), total: totalLessons });
     };
     compute();
-    pullProgress(langSlug, curriculumForLiveCheck?.langCode, studentLevelNum)
+    fetchOutline(langSlug)
+      .then((levels) => {
+        if (cancelled) return;
+        setOutline(levels);
+        const count = levels[studentLevelNum]?.lessonCount;
+        if (count) {
+          totalLessons = count;
+          compute();
+        }
+      })
+      .catch(() => {});
+    pullProgress(langSlug, programCode, studentLevelNum)
       .then(() => {
         if (!cancelled) compute();
       })
@@ -290,7 +303,7 @@ export default function Dashboard() {
   const office = isOfficeProgram(langSlug);
   const t = (french: string, english: string) => (office ? french : english);
   const levelCard = (n: number, fallbackTitle: string, fallbackText: string) => {
-    const c = office ? getLevelCurriculum(langSlug, n) : null;
+    const c = office ? outline?.[n] ?? null : null;
     return { title: c ? c.levelTitle.replace(/^Niveau \d+\s*-\s*/, "") : fallbackTitle, text: c ? c.levelSubtitle : fallbackText };
   };
   const programLabel = isOtherProgram ? getOtherProgramLabel(activeEnrollment.langCode) ?? activeEnrollment.langCode : langInfo.label;
@@ -618,7 +631,7 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {getVerbReference(activeEnrollment.langCode) && (
+              {hasVerbReference(activeEnrollment.langCode) && (
                 <button
                   onClick={() => router.push(`/academia/${langSlug}/verbs`)}
                   className="border border-line hover:border-red-600/50 text-ink-soft hover:text-ink font-bold px-5 py-3.5 rounded-xl transition flex items-center justify-center gap-2 min-h-[44px]"

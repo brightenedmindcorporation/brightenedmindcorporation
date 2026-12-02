@@ -11,7 +11,7 @@ import WritingLab from "@/components/academy/WritingLab";
 import { downloadLessonAudio, isLessonCached, lessonPhrases } from "@/lib/academy/lessonAudioPlayer";
 import { useYouTubeMeter } from "@/lib/youtubeMeter";
 import ListenButton from "@/components/academy/ListenButton";
-import { frenchFor, hasFrenchTranslations } from "@/content/translations";
+import { frenchFor, hasFrenchTranslations } from "@/lib/academy/contentClient";
 import { useFrenchVisible } from "@/lib/academy/frenchHelp";
 import Zh from "@/components/academy/Zh";
 import PinyinToggle from "@/components/academy/PinyinToggle";

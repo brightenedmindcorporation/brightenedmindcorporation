@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
-import { findProgramByCode, getLevelCurriculum } from "@/content/curriculum";
+import { findProgramByCode } from "@/content/curriculum";
+import { getLevelCurriculum } from "@/content/curriculum/registry";
 import { summarizeLevel, type ProgressDoc } from "@/lib/academy/levelSummary";
 import { PASS_AT, passesQuiz } from "@/lib/academy/quizScoring";
 

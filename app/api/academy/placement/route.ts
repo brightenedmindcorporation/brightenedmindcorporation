@@ -3,10 +3,19 @@ import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admi
 import { findProgramByCode, isOfficeProgram } from "@/content/curriculum";
 import { buildPlacementTest, gradePlacement, WRITING_MIN } from "@/lib/academy/placement";
 import { clipUrl, dialogueClipText } from "@/lib/academy/audioClips";
-import { diffAnswer } from "@/lib/academy/writingLab";
+import { diffAnswer, lessonChars } from "@/lib/academy/writingLab";
+import { getLevelCurriculum } from "@/content/curriculum/registry";
 import { createNotification } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
+
+function chineseHelpers() {
+  const lessons = getLevelCurriculum("chinese", 1)?.lessons ?? [];
+  return {
+    chars: Array.from(new Set(lessons.flatMap((l) => lessonChars(l)))),
+    corpus: lessons.flatMap((l) => [l.title, ...l.sections.flatMap((s) => s.body), ...l.reading]),
+  };
+}
 
 async function context(request: Request, langCode: string) {
   const idToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -44,6 +53,8 @@ export async function GET(request: Request) {
       questions: test.questions.map(({ answer, ...q }) => q),
       reading: { title: test.content.reading.title, paragraphs: test.content.reading.paragraphs },
       readAloud: office ? "" : test.content.readAloud,
+      // Chinese only: the characters and words of level 1 for the built-in input helper (given here, not shipped in the page).
+      ...(ctx.lang.slug === "chinese" ? { chinese: chineseHelpers() } : {}),
       // The conversation is only given as audio: the text is not sent.
       listening: office ? [] : test.content.listening.lines.map((text, i) => ({ url: clipUrl(ctx.lang.slug, dialogueClipText(i % 2 === 0 ? "A" : "B", text)) })),
       writingMin: WRITING_MIN,

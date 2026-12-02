@@ -9,7 +9,7 @@ import ListenButton from "@/components/academy/ListenButton";
 import { CharPalette, ImeInput, ImeTextarea } from "@/components/academy/ImeField";
 import { sfx } from "@/lib/academy/sfx";
 import Zh from "@/components/academy/Zh";
-import { frenchFor } from "@/content/translations";
+import { frenchFor } from "@/lib/academy/contentClient";
 import { extractSpeechText } from "@/lib/academy/audioClips";
 import {
   buildWritingTask,

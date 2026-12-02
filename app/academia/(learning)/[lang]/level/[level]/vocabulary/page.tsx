@@ -1,27 +1,18 @@
 "use client";
 
+import { useLevel, frenchFor, phoneticFor, pinyinFor, meaningFor } from "@/lib/academy/contentClient";
 import { canAccessLevel } from "@/lib/academy/levelAccess";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Download, CheckCircle2, Search, FileDown } from "lucide-react";
-import { getLevelCurriculum } from "@/content/curriculum";
+import { findProgramBySlug } from "@/content/curriculum";
 import SpeakIcon from "@/components/academy/SpeakIcon";
 import { extractSpeechText } from "@/lib/academy/audioClips";
-import { frenchFor } from "@/content/translations";
 import { printVocabulary } from "@/lib/academy/vocabularyPrint";
 import { useFrenchVisible } from "@/lib/academy/frenchHelp";
 import { downloadLessonAudio, isLessonCached } from "@/lib/academy/lessonAudioPlayer";
-import chineseChars from "@/content/vocabulary/chinese.json";
-import chineseMeanings from "@/content/vocabulary/chinese-meanings.json";
-import english from "@/content/vocabulary/english.json";
-import french from "@/content/vocabulary/french.json";
-import spanish from "@/content/vocabulary/spanish.json";
-import portuguese from "@/content/vocabulary/portuguese.json";
-import swahili from "@/content/vocabulary/swahili.json";
 
-const MEANINGS = chineseMeanings as Record<string, string>;
-const PHONETICS: Record<string, Record<string, string>> = { english, french, spanish, portuguese, swahili };
 const CJK = /[一-鿿]/;
 const TRIPLE = /^(.+?)\s*\(([^)]+)\)\s*[-–—]\s*(.+)$/;
 
@@ -46,7 +37,8 @@ export default function VocabularyPage() {
   const base = `/academia/${langSlug}/level/${level}`;
   const isChinese = langSlug === "chinese";
 
-  const curriculum = getLevelCurriculum(langSlug, level);
+  const { curriculum, loading: courseLoading, error: courseError } = useLevel(langSlug, level);
+  const programCode = findProgramBySlug(langSlug)?.code;
   const [allowed, setAllowed] = useState(false);
   const [query, setQuery] = useState("");
   const [offline, setOffline] = useState<"idle" | "loading" | "done">("idle");
@@ -61,9 +53,9 @@ export default function VocabularyPage() {
         return;
       }
       const parsed = JSON.parse(saved);
-      const enrollment = (parsed.enrollments || []).find((e: any) => e.langCode === curriculum?.langCode && e.status === "Approved");
+      const enrollment = (parsed.enrollments || []).find((e: any) => e.langCode === programCode && e.status === "Approved");
       if (!enrollment) {
-        router.push(`/login?program=${curriculum?.langCode ?? ""}`);
+        router.push(`/login?program=${programCode ?? ""}`);
         return;
       }
       // A level is reachable from the one the student registered at, up to the highest the administration unlocked.
@@ -75,7 +67,7 @@ export default function VocabularyPage() {
     } catch {
       router.push("/login");
     }
-  }, [router, curriculum?.langCode]);
+  }, [router, programCode]);
 
   // ---- Chinese: words (hanzi + pinyin + meaning) and the characters of the level
   const chinese = useMemo(() => {
@@ -106,7 +98,6 @@ export default function VocabularyPage() {
   // ---- Other languages: every phrase of the level with its phonetics
   const items = useMemo<Item[]>(() => {
     if (!curriculum || isChinese) return [];
-    const dict = PHONETICS[langSlug] ?? {};
     const out: Item[] = [];
     const seen = new Set<string>();
     for (const lesson of curriculum.lessons) {
@@ -117,7 +108,7 @@ export default function VocabularyPage() {
           if (text.length < 2 || seen.has(text) || tokens.every((t) => t.length <= 1 || /^[-–—,.:]$/.test(t))) continue;
           if (/^\d+\s*[-–]/.test(text)) continue;
           seen.add(text);
-          out.push({ text, phonetic: dict[text], translation: frenchFor(langSlug, text), lesson: lesson.id });
+          out.push({ text, phonetic: phoneticFor(langSlug, text), translation: frenchFor(langSlug, text), lesson: lesson.id });
         }
       }
     }
@@ -134,6 +125,29 @@ export default function VocabularyPage() {
     isLessonCached(langSlug, phrases).then((cached) => cached && setOffline("done"));
   }, [langSlug, phrases]);
 
+  if (courseLoading) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-4 border-red-600 border-t-transparent rounded-full animate-spin" />
+          <p className="text-lg font-semibold text-ink-soft">Chargement du cours…</p>
+        </div>
+      </main>
+    );
+  }
+  if (courseError) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft text-center px-6">
+        <div>
+          <p className="text-2xl font-bold text-ink mb-2">Accès impossible</p>
+          <p className="text-ink-soft">{courseError}</p>
+          <a href="/academia/dashboard" className="inline-block mt-6 text-red-500 hover:text-red-400 font-semibold">
+            ← Retour au tableau de bord
+          </a>
+        </div>
+      </main>
+    );
+  }
   if (!curriculum) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-surface-sunken text-ink-soft">
@@ -161,7 +175,7 @@ export default function VocabularyPage() {
         langLabel: curriculum.langLabel,
         wordsHeading: "Mot",
         chars: chinese.chars,
-        charNotes: Object.fromEntries(chinese.chars.map((ch) => [ch, { pinyin: (chineseChars as Record<string, string>)[ch], meaning: MEANINGS[ch] }])),
+        charNotes: Object.fromEntries(chinese.chars.map((ch) => [ch, { pinyin: pinyinFor(ch) ?? "", meaning: meaningFor(ch) }])),
         rows: chinese.words.map((wd) => ({ text: wd.text, phonetic: wd.pinyin, translation: wd.meaning })),
       });
     } else {
@@ -242,15 +256,15 @@ export default function VocabularyPage() {
                 <p className="text-xs text-ink-faint mb-5">Cliquez sur le haut-parleur pour écouter ; le sens en français est sous le pinyin. Les caractères sont classés dans l'ordre où ils apparaissent dans les leçons.</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3" translate="no">
                   {chinese.chars
-                    .filter((ch) => match(ch, (chineseChars as Record<string, string>)[ch], MEANINGS[ch]))
+                    .filter((ch) => match(ch, pinyinFor(ch), meaningFor(ch)))
                     .map((ch) => (
                       <div key={ch} className="relative rounded-2xl border border-line bg-surface-alt p-3 text-center">
                         <div className="absolute top-2 right-2">
                           <SpeakIcon text={ch} langSlug={langSlug} label={`Écouter ${ch}`} />
                         </div>
                         <p className="text-4xl font-bold text-ink mt-2">{ch}</p>
-                        <p className="text-sm text-red-500 font-semibold mt-1">{(chineseChars as Record<string, string>)[ch]}</p>
-                        {MEANINGS[ch] && <p className="text-xs text-ink-soft mt-1 leading-snug">{MEANINGS[ch]}</p>}
+                        <p className="text-sm text-red-500 font-semibold mt-1">{pinyinFor(ch)}</p>
+                        {meaningFor(ch) && <p className="text-xs text-ink-soft mt-1 leading-snug">{meaningFor(ch)}</p>}
                       </div>
                     ))}
                 </div>

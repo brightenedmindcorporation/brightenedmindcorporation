@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { availableLanguages, getLevelCurriculum } from "@/content/curriculum";
+import { availableLanguages } from "@/content/curriculum";
+import { getLevelCurriculum } from "@/content/curriculum/registry";
 import { createNotification } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
