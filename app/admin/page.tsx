@@ -165,6 +165,7 @@ export default function AdminPage() {
 
   // --- Students: how many cards are shown (25 at a time) ---
   const [studentsShown, setStudentsShown] = useState(25);
+  const [openEnrollments, setOpenEnrollments] = useState<Set<string>>(new Set());
 
   // --- Announcements: the whole tab lives in components/admin/AnnouncementsTab.tsx ---
   const [annRefresh, setAnnRefresh] = useState(0);
@@ -1764,6 +1765,18 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
     });
   }, [students, langFilter, statusFilter, search]);
 
+  // One person, one file: enrollments that share an e-mail address are shown together (each keeps its own payment, level and number).
+  const studentGroups = useMemo(() => {
+    const byKey = new Map<string, any[]>();
+    for (const s of filteredStudents) {
+      const key = String(s.email || "").trim().toLowerCase() || `id:${s.id}`;
+      const list = byKey.get(key);
+      if (list) list.push(s);
+      else byKey.set(key, [s]);
+    }
+    return Array.from(byKey.values());
+  }, [filteredStudents]);
+
   const paymentsStats = useMemo(() => {
     let paid = 0;
     let pendingAmount = 0;
@@ -2099,7 +2112,8 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
               </select>
             </div>
             <p role="status" className="mb-5 text-sm font-semibold text-ink-soft">
-              {filteredStudents.length} {filteredStudents.length > 1 ? "inscriptions" : "inscription"}
+              {studentGroups.length} {studentGroups.length > 1 ? "personnes" : "personne"}
+              {filteredStudents.length !== studentGroups.length && <span className="font-normal"> · {filteredStudents.length} inscriptions (formations)</span>}
               {(search || langFilter !== "all" || statusFilter !== "all") && (
                 <button
                   type="button"
@@ -2120,7 +2134,8 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
                 Aucun étudiant ne correspond à ces filtres.
               </div>
             ) : (
-              filteredStudents.slice(0, studentsShown).map((s) => {
+              studentGroups.slice(0, studentsShown).map((group) => {
+                const renderStudent = (s: any, grouped: boolean) => {
                 const stLabel = s.status === "Approved" ? "Approuvé" : s.status === "Rejected" ? "Rejeté" : s.status === "Suspended" ? "Suspendu" : s.status === "Expired" ? "Accès terminé" : "En attente";
                 const stTone =
                   s.status === "Approved" ? "bg-emerald-700 text-white" : s.status === "Rejected" ? "bg-red-700 text-white" : s.status === "Suspended" ? "bg-amber-600 text-white" : s.status === "Expired" ? "bg-slate-600 text-white" : "bg-amber-500 text-black";
@@ -2135,8 +2150,14 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
                     {/* Who, and in what state */}
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h3 className="text-xl font-black text-ink break-words">{s.name}</h3>
-                        <p className="text-base text-ink-soft break-all">{s.email}</p>
+                        {grouped ? (
+                          <h3 className="text-xl font-black text-ink break-words">{languageLabel(s.langCode)}</h3>
+                        ) : (
+                          <>
+                            <h3 className="text-xl font-black text-ink break-words">{s.name}</h3>
+                            <p className="text-base text-ink-soft break-all">{s.email}</p>
+                          </>
+                        )}
                       </div>
                       <span className={`rounded-full px-3 py-1.5 text-sm font-bold ${stTone}`}>{stLabel}</span>
                     </div>
@@ -2352,17 +2373,65 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
                     </details>
                   </article>
                 );
+                };
+                if (group.length === 1) return renderStudent(group[0], false);
+                const personKey = `g-${group[0].id}`;
+                const open = openEnrollments.has(personKey);
+                const today = new Date().toISOString().slice(0, 10);
+                const needsAttention = group.some((s) => s.status === "Pending" || s.status === "Suspended" || s.status === "Expired" || !!s.levelRequest || (s.paid && s.status !== "Approved") || (s.kind === "enrollment" && s.paidUntil && s.paidUntil < today && s.status === "Approved"));
+                const dot = (st: string) => (st === "Approved" ? "bg-emerald-600" : st === "Rejected" ? "bg-red-600" : st === "Suspended" ? "bg-amber-600" : st === "Expired" ? "bg-slate-500" : "bg-amber-400");
+                return (
+                  <section key={personKey} className={`mb-4 rounded-2xl border bg-surface shadow-lg ${needsAttention ? "border-amber-500/60" : "border-line"}`}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setOpenEnrollments((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(personKey)) next.delete(personKey);
+                          else next.add(personKey);
+                          return next;
+                        })
+                      }
+                      className="w-full text-left p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl hover:bg-surface-alt/40 transition"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xl font-black text-ink break-words">{group[0].name}</span>
+                        <span className="block text-base text-ink-soft break-all">{group[0].email}</span>
+                        <span className="mt-2 flex flex-wrap gap-2 text-sm font-semibold">
+                          {group.map((s) => (
+                            <span key={s.id} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface-alt px-3 py-1 text-ink">
+                              <span className={`inline-block h-2.5 w-2.5 rounded-full ${dot(s.status)}`} aria-hidden="true" />
+                              {languageLabel(s.langCode)}{isOtherProgramCode(s.langCode) ? "" : ` · N${levelNumber(s.level)}`}
+                            </span>
+                          ))}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-3">
+                        {needsAttention && <span className="rounded-full bg-amber-500/15 border border-amber-500/50 px-3 py-1.5 text-sm font-bold text-amber-800 dark:text-amber-300">À traiter</span>}
+                        <span className="rounded-full bg-red-700 text-white px-3 py-1.5 text-sm font-bold">{group.length} formations</span>
+                        <span aria-hidden="true" className="text-2xl font-black text-ink-soft">{open ? "▲" : "▼"}</span>
+                      </span>
+                    </button>
+                    {open && (
+                      <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+                        <p className="px-1 pb-3 text-sm text-ink-soft">Une seule personne, {group.length} dossiers : chaque formation a son propre paiement, son niveau et son numéro.</p>
+                        {group.map((s) => renderStudent(s, false))}
+                      </div>
+                    )}
+                  </section>
+                );
               })
             )}
 
-            {filteredStudents.length > studentsShown && (
+            {studentGroups.length > studentsShown && (
               <div className="text-center my-6">
                 <button
                   type="button"
                   onClick={() => setStudentsShown((n) => n + 25)}
                   className="min-h-[52px] px-8 rounded-xl border border-line bg-surface font-bold text-ink hover:border-red-600/60"
                 >
-                  Afficher 25 de plus ({filteredStudents.length - studentsShown} restants)
+                  Afficher 25 de plus ({studentGroups.length - studentsShown} restants)
                 </button>
               </div>
             )}
