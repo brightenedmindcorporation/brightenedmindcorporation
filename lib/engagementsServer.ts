@@ -21,7 +21,7 @@ export function toEngagement(id: string, d: any): Engagement {
     contractType: d.contractType || "", startDate: d.startDate || "", endDate: d.endDate || "", probationMonths: d.probationMonths || "", schedule: d.schedule || "",
     salaryAmount: d.salaryAmount || "", salaryCurrency: d.salaryCurrency === "CDF" ? "CDF" : "USD", paymentMode: d.paymentMode || "", benefits: d.benefits || "",
     documents: Array.isArray(d.documents) ? d.documents : [], particularClauses: d.particularClauses || "",
-    staffUid: d.staffUid || undefined, employeeNo: d.employeeNo || undefined, createdByName: d.createdByName || undefined, createdAt: iso(d.createdAt) || undefined,
+    staffUid: d.staffUid || undefined, employeeNo: d.employeeNo || undefined, salaryHistory: Array.isArray(d.salaryHistory) ? d.salaryHistory : [], createdByName: d.createdByName || undefined, createdAt: iso(d.createdAt) || undefined,
     signedAt: d.signedAt || undefined, endedAt: d.endedAt || undefined, endReason: d.endReason || undefined,
   };
 }

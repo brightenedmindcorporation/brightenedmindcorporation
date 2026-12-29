@@ -49,6 +49,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       const endedAt = isDate(body.endedAt) ? String(body.endedAt) : new Date().toISOString().slice(0, 10);
       await ref.update({ status: "ended", endedAt, endReason: reason });
       await log("engagement.end", `A mis fin à l'engagement ${d.number} de ${who} (${endedAt}) — motif : ${reason}`);
+    } else if (body.action === "raise") {
+      if (!can(caller.role, "hr.manage", caller.department)) throw new AuthError("Un avenant de salaire est enregistré par le directeur des ressources humaines ou la direction.", 403);
+      if (d.status !== "signed") return NextResponse.json({ error: "Un avenant ne se fait que sur un engagement signé en cours." }, { status: 400 });
+      const fromMonth = String(body.fromMonth || "");
+      const yearAgo = new Date(Date.now() - 366 * 86_400_000).toISOString().slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(fromMonth) || fromMonth < yearAgo) return NextResponse.json({ error: "Indiquez le mois à partir duquel le nouveau salaire s'applique (au plus 12 mois en arrière)." }, { status: 400 });
+      const amount = Math.round(Number(body.amount) * 100) / 100;
+      if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e9) return NextResponse.json({ error: "Montant invalide." }, { status: 400 });
+      const currency = body.currency === "CDF" ? "CDF" : "USD";
+      const history = Array.isArray(d.salaryHistory) ? d.salaryHistory : [];
+      await ref.update({ salaryHistory: [...history.filter((h: any) => h.fromMonth !== fromMonth), { fromMonth, amount: String(amount), currency, reason: text(body.reason, 120), by: caller.name }] });
+      await log("engagement.raise", `A enregistré un avenant de rémunération pour ${who} (à partir de ${fromMonth})${text(body.reason, 120) ? ` — ${text(body.reason, 120)}` : ""}`);
     } else if (body.action === "delete") {
       if (d.status !== "draft") return NextResponse.json({ error: "Seul un brouillon peut être supprimé." }, { status: 400 });
       await ref.delete();

@@ -10,6 +10,27 @@ export const PAYMENT_MODES = ["Espèces", "Mobile money", "Virement bancaire"] a
 export const MARITAL_STATUS = ["Célibataire", "Marié(e)", "Divorcé(e)", "Veuf / Veuve"] as const;
 export const DOCUMENTS_RECEIVED = ["Curriculum vitae", "Copie de la pièce d'identité", "Photos d'identité", "Copies des diplômes et attestations", "Certificat de bonne vie et mœurs", "Attestation de résidence"] as const;
 
+export interface SalaryChange {
+  fromMonth: string; // YYYY-MM: the first month paid at the new salary
+  amount: string;
+  currency: "USD" | "CDF";
+  reason?: string;
+  by?: string;
+}
+
+/** The base salary in force for a month: the starting salary of the form, then each change whose month has come. */
+export function salaryFor(e: { salaryAmount: string; salaryCurrency: "USD" | "CDF"; salaryHistory?: SalaryChange[] }, month: string): { amount: number; currency: "USD" | "CDF" } {
+  let amount = Number(e.salaryAmount);
+  let currency = e.salaryCurrency;
+  for (const c of [...(e.salaryHistory || [])].sort((a, b) => a.fromMonth.localeCompare(b.fromMonth))) {
+    if (c.fromMonth <= month) {
+      amount = Number(c.amount);
+      currency = c.currency;
+    }
+  }
+  return { amount, currency };
+}
+
 export interface Engagement {
   id: string;
   number?: string;
@@ -43,6 +64,8 @@ export interface Engagement {
   documents: string[];
   particularClauses: string;
   staffUid?: string;
+  /** Changes of the base salary (avenants): each applies from its month. The salary written on the form is the starting one. */
+  salaryHistory?: SalaryChange[];
   /** The staff matricule (BM-0001), given automatically; empty when the person has no account. */
   employeeNo?: string;
   createdByName?: string;

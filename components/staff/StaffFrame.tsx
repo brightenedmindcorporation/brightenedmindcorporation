@@ -23,6 +23,7 @@ const ICONS: Record<string, LucideIcon> = {
   payroll: Banknote,
   mypay: Banknote,
   personnel: UsersRound,
+  salaries: Banknote,
   leave: CalendarDays,
   myleave: CalendarCheck,
 };

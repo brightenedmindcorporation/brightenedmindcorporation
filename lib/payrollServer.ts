@@ -5,6 +5,7 @@ import { getApprovalSettings } from "@/lib/approval";
 import { ensureStaffMatricule } from "@/lib/matriculeServer";
 import { mailFrom } from "@/lib/mailFrom";
 import { sendWithText } from "@/lib/mailText";
+import { salaryFor } from "@/lib/engagement";
 import { DEFAULT_PAYROLL_SETTINGS, computePayslip, monthLabel, prorata, type PayCurrency, type PayLine, type Payslip, type PayrollSettings } from "@/lib/payroll";
 
 const iso = (v: any): string => (v?.toDate ? v.toDate().toISOString() : v ? String(v) : "");
@@ -98,13 +99,14 @@ export async function preparePayslips(month: string, by: string): Promise<{ crea
     if (end && end < first) continue;
     const id = `${month}_${e.id}`;
     if ((await db.collection("payslips").doc(id).get()).exists) continue;
-    const salary = Number(e.salaryAmount);
+    const inForce = salaryFor({ salaryAmount: e.salaryAmount || "", salaryCurrency: e.salaryCurrency === "CDF" ? "CDF" : "USD", salaryHistory: Array.isArray(e.salaryHistory) ? e.salaryHistory : [] }, month);
+    const salary = inForce.amount;
     const who = `${e.firstName} ${e.lastName}`.trim();
     if (!(salary > 0)) {
       skipped.push(`${who} (pas de rémunération sur son formulaire d'engagement)`);
       continue;
     }
-    const currency: PayCurrency = e.salaryCurrency === "CDF" ? "CDF" : "USD";
+    const currency: PayCurrency = inForce.currency;
     const pr = prorata(month, e.startDate, end || undefined);
     const base = pr.days < pr.of ? Math.round(((salary * pr.days) / pr.of) * 100) / 100 : salary;
     const earnings: PayLine[] = [{ label: pr.days < pr.of ? `Salaire de base (prorata ${pr.days}/${pr.of} jours)` : "Salaire de base", amount: base }];
@@ -116,6 +118,13 @@ export async function preparePayslips(month: string, by: string): Promise<{ crea
       ...figures(slip, settings), createdBy: by, createdAt: new Date(),
     });
     created++;
+  }
+  // Nobody is forgotten silently: an active account with no signed engagement gets no salary, and the administration is told.
+  const staff = (await db.collection("staff").get()).docs.map((d) => ({ id: d.id, ...(d.data() as any) })).filter((s) => s.active !== false && s.role !== "auditor");
+  for (const s of staff) {
+    const mine = engagements.filter((e) => e.staffUid === s.id);
+    if (mine.some((e) => e.status === "signed" || (e.status === "ended" && e.endedAt && e.endedAt >= first))) continue;
+    skipped.push(`${s.name} (${mine.length ? "engagement non signé" : "aucun formulaire d'engagement"} : pas de salaire enregistré)`);
   }
   return { created, skipped };
 }

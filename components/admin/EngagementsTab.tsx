@@ -10,6 +10,7 @@ import { DEPARTMENTS, departmentLabel } from "@/lib/roles";
 import { ID_TYPES } from "@/lib/staffProfile";
 import { SUGGESTED_JOB_TITLES } from "@/lib/jobTitles";
 import { workCertificateHtml } from "@/lib/hrDocs";
+import { salaryFor } from "@/lib/engagement";
 
 const field = "w-full bg-surface-alt border border-line rounded-xl px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:outline-none focus:border-red-600/60 min-h-[44px]";
 const label = "block text-sm font-semibold text-ink-soft mb-1";
@@ -98,6 +99,18 @@ export default function EngagementsTab({ canManage = true }: { canManage?: boole
     w.document.close();
   };
 
+  /** A change of the base salary from a given month, kept as history (the first salary on the form is never overwritten). */
+  const raise = (e: Engagement) => {
+    const next = new Date(Date.now() + 2 * 3600_000);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    const fromMonth = window.prompt("À partir de quel mois le nouveau salaire s'applique-t-il ? (AAAA-MM)", next.toISOString().slice(0, 7));
+    if (!fromMonth) return;
+    const amount = window.prompt(`Nouveau salaire de base mensuel (${e.salaryCurrency === "CDF" ? "FC" : "$"}) :`, "");
+    if (!amount) return;
+    const reason = window.prompt("Motif de l'avenant (augmentation, promotion, ajustement…) :", "") || "";
+    act(e, { action: "raise", fromMonth, amount, currency: e.salaryCurrency, reason }, "Avenant de salaire enregistré.");
+  };
+
   /** Issues a numbered work certificate (recorded and traced) and opens it for printing. Directors of human resources and the direction only. */
   const certificate = async (e: Engagement) => {
     const w = window.open("", "_blank");
@@ -180,12 +193,13 @@ export default function EngagementsTab({ canManage = true }: { canManage?: boole
                     {e.number && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-surface-alt border border-line text-ink-soft">{e.number}</span>}
                   </p>
                   <p className="text-xs text-ink-faint mt-2">
-                    Début le {e.startDate.slice(8, 10)}/{e.startDate.slice(5, 7)}/{e.startDate.slice(0, 4)}{e.signedAt ? ` · signé le ${e.signedAt.slice(8, 10)}/${e.signedAt.slice(5, 7)}/${e.signedAt.slice(0, 4)}` : ""}{e.endReason ? ` · terminé : ${e.endReason}` : ""}
+                    {e.salaryAmount ? `Salaire de base : ${Number(salaryFor(e, new Date().toISOString().slice(0, 7)).amount).toLocaleString("fr-FR")} ${salaryFor(e, new Date().toISOString().slice(0, 7)).currency === "CDF" ? "FC" : "$"} par mois · ` : "Pas de salaire enregistré · "}Début le {e.startDate.slice(8, 10)}/{e.startDate.slice(5, 7)}/{e.startDate.slice(0, 4)}{e.signedAt ? ` · signé le ${e.signedAt.slice(8, 10)}/${e.signedAt.slice(5, 7)}/${e.signedAt.slice(0, 4)}` : ""}{e.endReason ? ` · terminé : ${e.endReason}` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => print(e)} className="px-3 min-h-[40px] rounded-lg bg-red-700 hover:bg-red-600 text-white text-sm font-bold">Imprimer</button>
                   {e.status === "draft" && <button onClick={() => setEditing(e)} className={ghost}>Modifier</button>}
+                  {canManage && e.status === "signed" && <button onClick={() => raise(e)} className={ghost}>Avenant de salaire</button>}
                   {canManage && e.status !== "draft" && <button onClick={() => certificate(e)} className={ghost}>Attestation de travail</button>}
                   {canManage && e.status === "draft" && (
                     <button onClick={() => { const d = window.prompt("Date de signature (AAAA-MM-JJ) :", new Date().toISOString().slice(0, 10)); if (d) act(e, { action: "sign", signedAt: d }, "Signature enregistrée : l'engagement est en cours."); }} className="px-3 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Enregistrer la signature</button>

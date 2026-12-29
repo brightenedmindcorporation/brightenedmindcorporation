@@ -97,6 +97,13 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] Attestation de travail : numérotée ATT-AAAA-NNNN, uniquement pour un engagement signé ou terminé, tracée ; elle ne montre jamais le salaire.
 - [ ] La création des comptes reste à l'administration.
 
+**Rémunérations (salaire de base de chacun)**
+- [ ] Onglet Rémunérations : une carte par personne (avec ou sans compte), avec le salaire, la devise, le contrat, le début et le mode de paiement.
+- [ ] « Enregistrer en brouillon » crée (ou corrige) le formulaire d'engagement ; « Enregistrer et marquer signé » (directeur RH ou direction) met la personne sur la liste de paie.
+- [ ] Une personne sans compte, saisie par « Nouveau formulaire d'engagement », apparaît dans Rémunérations et dans la paie.
+- [ ] « Préparer la paie » liste, en avertissement, tout compte actif qui n'a pas d'engagement signé : personne n'est oublié sans que vous le sachiez.
+- [ ] « Avenant de salaire » (Engagements, engagement signé) : nouveau salaire à partir d'un mois ; les fiches d'avant gardent l'ancien salaire ; l'historique est conservé.
+
 **Paie (fiches de paie)**
 - [ ] Onglet Paie (administration et DG seulement) : « Préparer la paie » crée une fiche par engagement signé en cours, avec la rémunération du formulaire ; un nouvel arrivé en cours de mois est payé au prorata des jours.
 - [ ] « Ajuster » : primes, retenues (avance, absence), personnes à charge, mode de paiement ; le net se recalcule en direct ; un net négatif est refusé.
