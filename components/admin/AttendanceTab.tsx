@@ -121,7 +121,7 @@ ${list.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${e
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-ink-soft max-w-3xl">Chaque jour de travail, de 8 h à 17 h (8 h de travail et 1 h de repos). Les agents à distance pointent eux-mêmes dans « Mes présences ». Pour ceux qui sont au bureau, vous pouvez imprimer la feuille de présence et enregistrer ici leur arrivée et leur départ. Les absences non justifiées alimentent la paie.</p>
+      <p className="text-sm text-ink-soft max-w-3xl">Chaque jour de travail, de 9 h 30 à 17 h (1 h de repos comprise). Les agents à distance pointent eux-mêmes dans « Mes présences ». Pour ceux qui sont au bureau, vous pouvez imprimer la feuille de présence et enregistrer ici leur arrivée et leur départ. Les absences non justifiées alimentent la paie.</p>
 
       <div className="flex flex-wrap gap-2">
         {([["day", "Journée"], ["month", "Mois"], ["settings", "Horaires et jours fériés"]] as const).map(([id, text]) => (
@@ -200,7 +200,7 @@ function SettingsPanel({ settings, canManage, onSaved, onError }: { settings: At
         <div><label className="block text-sm font-semibold text-ink-soft mb-1">Repos (min)</label><input type="number" min={0} max={240} value={s.breakMinutes} disabled={!canManage} onChange={(e) => setS({ ...s, breakMinutes: Number(e.target.value) })} className={`${field} w-full`} /></div>
         <div><label className="block text-sm font-semibold text-ink-soft mb-1">Tolérance (min)</label><input type="number" min={0} max={120} value={s.lateGraceMinutes} disabled={!canManage} onChange={(e) => setS({ ...s, lateGraceMinutes: Number(e.target.value) })} className={`${field} w-full`} /></div>
       </div>
-      <p className="text-xs text-ink-faint">Par défaut 8 h à 17 h avec 1 h de repos (8 h de travail), du lundi au vendredi, sans tolérance : un retard compte dès 8 h 01.</p>
+      <p className="text-xs text-ink-faint">Par défaut 9 h 30 à 17 h avec 1 h de repos (6 h 30 de travail), du lundi au vendredi, sans tolérance : un retard compte dès 9 h 31.</p>
       <div>
         <p className="font-bold text-ink mb-2">Jours fériés ({s.holidays.length})</p>
         <ul className="space-y-1 mb-3">{s.holidays.map((x) => <li key={x.date} className="flex items-center justify-between text-sm rounded-lg bg-surface-alt border border-line px-3 py-2"><span>{frDate(x.date)} · {x.label || "Jour férié"}</span>{canManage && <button onClick={() => setS({ ...s, holidays: s.holidays.filter((y) => y.date !== x.date) })} className="text-red-500 text-sm font-semibold">Retirer</button>}</li>)}</ul>
@@ -219,7 +219,7 @@ function SettingsPanel({ settings, canManage, onSaved, onError }: { settings: At
 
 function MarkModal({ row, date, onClose, onSaved }: { row: DayRow; date: string; onClose: () => void; onSaved: (t: string) => void }) {
   const [mark, setMark] = useState<AttendanceMark>(row.record?.mark || "present");
-  const [clockIn, setClockIn] = useState(row.record?.clockIn || "08:00");
+  const [clockIn, setClockIn] = useState(row.record?.clockIn || "09:30");
   const [clockOut, setClockOut] = useState(row.record?.clockOut || "");
   const [mode, setMode] = useState<AttendanceMode>(row.record?.mode || "office");
   const [note, setNote] = useState("");

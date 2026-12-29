@@ -249,7 +249,7 @@ function SettingsPanel({ settings, onSaved, onError }: { settings: PayrollSettin
     <div className="rounded-2xl border border-amber-600/40 bg-amber-500/5 p-5 space-y-4">
       <div>
         <p className="font-bold text-ink">Retenues légales (CNSS, IPR)</p>
-        <p className="text-sm text-ink-soft mt-1">Désactivées par défaut : le système ne retient rien de lui-même tant que vous ne les activez pas. Les taux proposés viennent de sources publiques (CNSS 5 % salarié et 13 % employeur ; barème IPR de la brochure de la DGI d&apos;octobre 2025) et <b>doivent être confirmés par votre comptable ou le cabinet d&apos;audit</b> avant la première vraie paie (plafond CNSS, régime de votre entreprise, personnes à charge).</p>
+        <p className="text-sm text-ink-soft mt-1">Activées par défaut en attendant la confirmation de votre comptable (vous pouvez les désactiver). Les taux proposés viennent de sources publiques (CNSS 5 % salarié et 13 % employeur ; barème IPR de la brochure de la DGI d&apos;octobre 2025) et <b>doivent être confirmés par votre comptable ou le cabinet d&apos;audit</b> avant la première vraie paie (plafond CNSS, régime de votre entreprise, personnes à charge).</p>
       </div>
       <label className="flex items-center gap-2 text-sm font-semibold text-ink min-h-[44px]"><input type="checkbox" checked={s.statutoryEnabled} onChange={(e) => setS((v) => ({ ...v, statutoryEnabled: e.target.checked }))} /> Appliquer les retenues légales automatiquement</label>
       <div className="grid sm:grid-cols-3 gap-3">

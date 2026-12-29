@@ -109,7 +109,7 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 
 **Présences et pointage**
 - [ ] Sur l'accueil de chaque agent, la carte « Ma présence aujourd'hui » : « J'arrive » (au bureau ou à distance) puis « Je pars » ; l'heure est celle du serveur ; un deuxième pointage est refusé.
-- [ ] Horaires par défaut 8 h – 17 h avec 1 h de repos (8 h de travail), lundi à vendredi ; un retard compte dès 8 h 01 (tolérance réglable).
+- [ ] Horaires par défaut 9 h 30 – 17 h avec 1 h de repos (6 h 30 de travail), lundi à vendredi ; un retard compte dès 9 h 31 (tolérance réglable).
 - [ ] Onglet Présences (RH) : la journée avec chaque personne (présent, en retard, absent, absent justifié, en congé), « Marquer » pour ceux du bureau ou sans compte, « Corriger » avec un motif obligatoire, « Imprimer la feuille de présence ».
 - [ ] Vue Mois : jours présents, retards, absences non justifiées, congés, heures ; export Excel.
 - [ ] Horaires et jours fériés réglables par le directeur RH ; les jours fériés ne comptent pas comme absences.

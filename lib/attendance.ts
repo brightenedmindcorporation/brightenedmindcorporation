@@ -1,6 +1,6 @@
 /**
  * Attendance (présence et pointage). Rules and calculations shared by the screens and the server.
- * Working day: 8 hours of work plus 1 hour of rest, from 08:00 to 17:00, Monday to Friday (all adjustable by human resources).
+ * Working day: 8 hours of work plus 1 hour of rest, from 09:30 to 17:00, Monday to Friday (all adjustable by human resources).
  * All times are Lubumbashi time (UTC+2).
  */
 export type AttendanceMode = "office" | "remote";
@@ -16,7 +16,7 @@ export interface AttendanceSettings {
   holidays: { date: string; label: string }[];
 }
 
-export const DEFAULT_ATTENDANCE: AttendanceSettings = { start: "08:00", end: "17:00", breakMinutes: 60, lateGraceMinutes: 0, holidays: [] };
+export const DEFAULT_ATTENDANCE: AttendanceSettings = { start: "09:30", end: "17:00", breakMinutes: 60, lateGraceMinutes: 0, holidays: [] };
 
 export interface AttendanceRecord {
   id: string;
@@ -43,13 +43,13 @@ export const toMinutes = (hhmm?: string): number | null => {
 export const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 export const durationLabel = (minutes: number) => `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
 
-/** Minutes of work expected in a day: 08:00 to 17:00 minus 1 hour of rest = 8 h. */
-export const expectedMinutes = (s: AttendanceSettings) => Math.max(0, (toMinutes(s.end) ?? 1020) - (toMinutes(s.start) ?? 480) - s.breakMinutes);
+/** Minutes of work expected in a day: 09:30 to 17:00 minus 1 hour of rest = 6 h 30. */
+export const expectedMinutes = (s: AttendanceSettings) => Math.max(0, (toMinutes(s.end) ?? 1020) - (toMinutes(s.start) ?? 570) - s.breakMinutes);
 
 /** Minutes late (after the grace). 0 when on time or when there is no clock-in. */
 export function lateMinutes(clockIn: string | undefined, s: AttendanceSettings): number {
   const t = toMinutes(clockIn);
-  const start = toMinutes(s.start) ?? 480;
+  const start = toMinutes(s.start) ?? 570;
   if (t === null) return 0;
   return t > start + s.lateGraceMinutes ? t - start : 0;
 }

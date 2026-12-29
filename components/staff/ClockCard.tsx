@@ -67,7 +67,7 @@ export default function ClockCard({ onData }: { onData?: (d: MyAttendance) => vo
             {rec?.mark === "present" ? (rec.clockOut ? `Journée terminée · ${rec.clockIn} – ${rec.clockOut}` : `Présent depuis ${rec.clockIn}`) : rec?.mark === "justified" ? "Absence justifiée" : rec?.mark === "absent" ? "Marqué absent" : data.today.onLeave ? "En congé" : !data.today.workday ? "Jour non ouvré" : "Pas encore pointé"}
           </p>
           <p className="text-sm text-ink-soft mt-1">
-            Horaires : {data.settings.start} – {data.settings.end} (8 h de travail et 1 h de repos){rec?.mark === "present" && late > 0 ? ` · arrivée avec ${late} min de retard` : ""}{worked !== null ? ` · ${durationLabel(worked)} travaillées` : ""}{rec?.mode ? ` · ${MODE_LABELS[rec.mode].toLowerCase()}` : ""}
+            Horaires : {data.settings.start} – {data.settings.end} (1 h de repos comprise){rec?.mark === "present" && late > 0 ? ` · arrivée avec ${late} min de retard` : ""}{worked !== null ? ` · ${durationLabel(worked)} travaillées` : ""}{rec?.mode ? ` · ${MODE_LABELS[rec.mode].toLowerCase()}` : ""}
           </p>
         </div>
         <div className="space-y-2">

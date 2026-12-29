@@ -18,7 +18,7 @@ export async function getPayrollSettings(): Promise<PayrollSettings> {
   const d = (await getAdminDb().collection("settings").doc("payroll").get()).data() || {};
   const approval = await getApprovalSettings();
   return {
-    statutoryEnabled: d.statutoryEnabled === true,
+    statutoryEnabled: typeof d.statutoryEnabled === "boolean" ? d.statutoryEnabled : DEFAULT_PAYROLL_SETTINGS.statutoryEnabled,
     cnssEmployeePct: num(d.cnssEmployeePct, 0, 50, DEFAULT_PAYROLL_SETTINGS.cnssEmployeePct),
     cnssEmployerPct: num(d.cnssEmployerPct, 0, 50, DEFAULT_PAYROLL_SETTINGS.cnssEmployerPct),
     iprEnabled: d.iprEnabled !== false,

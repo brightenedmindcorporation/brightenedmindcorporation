@@ -32,7 +32,7 @@ export interface PayrollSettings {
   cdfPerUsd: number;
 }
 
-export const DEFAULT_PAYROLL_SETTINGS: PayrollSettings = { statutoryEnabled: false, cnssEmployeePct: 5, cnssEmployerPct: 13, iprEnabled: true, dependantReductionPct: 0, cdfPerUsd: 2800 };
+export const DEFAULT_PAYROLL_SETTINGS: PayrollSettings = { statutoryEnabled: true, cnssEmployeePct: 5, cnssEmployerPct: 13, iprEnabled: true, dependantReductionPct: 0, cdfPerUsd: 2800 };
 
 /**
  * IPR scale of the DGI leaflet (October 2025): annual brackets 3 % to 1 944 000 FC, 15 % to 21 600 000 FC, 30 % to 43 200 000 FC,
