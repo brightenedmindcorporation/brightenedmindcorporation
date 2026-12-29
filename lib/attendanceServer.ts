@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminDb } from "@/lib/firebase-admin";
+import { ROLE_LABELS, departmentLabel, type StaffRole } from "@/lib/roles";
 import { DEFAULT_ATTENDANCE, hhmm, toMinutes, type AttendanceMark, type AttendanceMode, type AttendanceRecord, type AttendanceSettings } from "@/lib/attendance";
 
 const TZ_HOURS = 2; // Lubumbashi
@@ -72,9 +73,18 @@ export async function attendanceRoster(): Promise<RosterPerson[]> {
   const db = getAdminDb();
   const [staff, eng] = await Promise.all([db.collection("staff").get(), db.collection("engagements").where("status", "==", "signed").get()]);
   const known = new Set(staff.docs.map((d) => d.id));
+  // The post shown: the one typed on the account, else the one of the signed engagement, else the access level and department.
+  const engagementTitle = new Map<string, string>();
+  for (const d of eng.docs) if (d.data().staffUid && d.data().jobTitle) engagementTitle.set(d.data().staffUid, d.data().jobTitle);
+  const fallbackTitle = (id: string, x: Record<string, any>) => {
+    const t = String(x.jobTitle || "").trim() || engagementTitle.get(id) || "";
+    if (t) return t;
+    const role = ROLE_LABELS[x.role as StaffRole] ?? "";
+    return x.department && (x.role === "director" || x.role === "agent") ? `${role} · ${departmentLabel(x.department)}` : role;
+  };
   const people: RosterPerson[] = staff.docs
     .filter((d) => d.data().active !== false && d.data().role !== "auditor")
-    .map((d) => ({ key: d.id, uid: d.id, name: d.data().name, jobTitle: d.data().jobTitle || "", department: d.data().department || "direction", hasAccount: true }));
+    .map((d) => ({ key: d.id, uid: d.id, name: d.data().name, jobTitle: fallbackTitle(d.id, d.data()), department: d.data().department || "direction", hasAccount: true }));
   for (const d of eng.docs) {
     const e = d.data() as any;
     if (e.staffUid && known.has(e.staffUid)) continue;

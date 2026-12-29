@@ -90,10 +90,21 @@ export default function AttendanceTab({ canManage }: { canManage: boolean }) {
     return c;
   })();
 
-  const printSheet = () => {
+  const printSheet = async () => {
     const w = window.open("", "_blank");
     if (!w || !settings) return;
     const list = inDept(rows);
+    // The electronic signature of each person who is present, so the sheet is signed without a pen (people without an account sign by hand).
+    const idToken = await auth.currentUser?.getIdToken();
+    const signatures = new Map<string, string>();
+    await Promise.all(list.filter((r) => r.hasAccount && r.uid && r.record?.mark === "present" && r.record?.clockIn).map(async (r) => {
+      try {
+        const res = await fetch(`/api/staff/signature?uid=${encodeURIComponent(r.uid)}`, { headers: { Authorization: `Bearer ${idToken}` }, cache: "no-store" });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        signatures.set(r.key, await new Promise<string>((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.readAsDataURL(blob); }));
+      } catch { /* no signature: left blank for a handwritten one */ }
+    }));
     w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Feuille de présence ${esc(date)}</title><style>
 @page{size:A4;margin:14mm}body{font-family:Arial,Helvetica,sans-serif;color:#1b1b22;font-size:12px;margin:0;padding:18px}
 .bar{position:fixed;top:0;left:0;right:0;background:#7a1f2b;color:#fff;padding:10px 16px;font-size:13px;display:flex;gap:12px;align-items:center}.bar button{background:#fff;color:#7a1f2b;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer}
@@ -103,7 +114,7 @@ table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:9p
 <div class="bar"><button onclick="window.print()">Imprimer</button><span>Feuille de présence, format A4</span></div>
 <h1>Feuille de présence</h1><p>Brightened Mind Corporation · ${esc(frDate(date))} · horaires ${esc(settings.start)} – ${esc(settings.end)}</p>
 <table><tr><th style="width:30px">N°</th><th>Nom</th><th>Poste</th><th style="width:70px">Arrivée</th><th style="width:70px">Départ</th><th style="width:130px">Signature</th></tr>
-${list.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.jobTitle)}</td><td class="s">${esc(r.record?.clockIn || "")}</td><td class="s">${esc(r.record?.clockOut || "")}</td><td class="s"></td></tr>`).join("")}</table>
+${list.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.jobTitle)}</td><td class="s">${esc(r.record?.clockIn || "")}</td><td class="s">${esc(r.record?.clockOut || "")}</td><td class="s">${signatures.get(r.key) ? `<img src="${signatures.get(r.key)}" alt="" style="max-height:34px;max-width:120px">` : ""}</td></tr>`).join("")}</table>
 </body></html>`);
     w.document.close();
   };
