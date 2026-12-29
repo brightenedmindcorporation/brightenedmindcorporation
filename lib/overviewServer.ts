@@ -2,6 +2,8 @@ import "server-only";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { canSee, type StaffCaller } from "@/lib/staffAuth";
 import type { Money } from "@/lib/reports";
+import type { ServiceCard } from "@/lib/serviceCard";
+import { matriculeForCard, toCard } from "@/lib/serviceCardsServer";
 
 const TZ_HOURS = 2;
 const DAY = 86_400_000;
@@ -20,6 +22,8 @@ export interface Overview {
   attention: { pendingApprovals: number; invoicesNoFile: number; invoicesToJustify: number; invoicesUnchecked: number };
   recent: { id: string; at: string; actorName: string; summary: string; action: string }[];
   team: { uid: string; name: string; role: string; actions: number; lastAt: string }[];
+  /** The service card made for me, once approved: I can see it and take it as PDF or picture before it is printed. */
+  myCard: ServiceCard | null;
 }
 
 /** Everything the workspace home needs, already cut down to what the caller may see. */
@@ -92,6 +96,21 @@ export async function buildOverview(caller: StaffCaller): Promise<Overview> {
     }
   }
 
+  let myCard: ServiceCard | null = null;
+  try {
+    const mine = (await db.collection("serviceCards").where("holderUid", "==", caller.uid).limit(20).get()).docs
+      .map((d) => toCard(d.id, d.data()))
+      .filter((c) => c.status === "approved" || c.status === "issued")
+      .sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
+    myCard = mine[0] ?? null;
+    if (myCard && !myCard.employeeNo) {
+      myCard.employeeNo = await matriculeForCard(caller.uid);
+      await db.collection("serviceCards").doc(myCard.id).update({ employeeNo: myCard.employeeNo });
+    }
+  } catch (error) {
+    console.error("Own card lookup failed (non-fatal):", error);
+  }
+
   const invoices = (invoiceSnap?.docs ?? []).map((d) => d.data()).filter((d) => !d.voided && canSee(caller, { department: d.department, actorUid: d.createdByUid }));
   const pending = pendingSnap.docs.map((d) => d.data()).filter((d) => !d.voided && canSee(caller, { department: d.department, actorUid: d.createdByUid }));
 
@@ -107,6 +126,7 @@ export async function buildOverview(caller: StaffCaller): Promise<Overview> {
       invoicesUnchecked: invoices.filter((d) => !d.auditStatus || d.auditStatus === "none").length,
     },
     recent: entries.slice(0, 8).map((e) => ({ id: e.id, at: e.at, actorName: e.actorName, summary: e.summary, action: e.action })),
+    myCard,
     team: caller.role === "director" ? [...team.values()].sort((a, b) => b.actions - a.actions).slice(0, 8) : [],
   };
 }

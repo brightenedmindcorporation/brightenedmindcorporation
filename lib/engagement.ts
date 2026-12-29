@@ -43,6 +43,8 @@ export interface Engagement {
   documents: string[];
   particularClauses: string;
   staffUid?: string;
+  /** The staff matricule (BM-0001), given automatically; empty when the person has no account. */
+  employeeNo?: string;
   createdByName?: string;
   createdAt?: string;
   signedAt?: string;
@@ -111,7 +113,7 @@ ol.c{margin:4px 0 0 16px;padding:0}ol.c li{margin:3px 0}
 <div class="sub">Engagement d'un membre du personnel</div>
 
 <h2>1. Identité de l'agent</h2>
-<table>${row("Nom, postnom et prénom", name)}${row("Sexe", e.gender === "M" ? "Masculin" : e.gender === "F" ? "Féminin" : "")}${row("Date et lieu de naissance", [fr(e.dateOfBirth), e.placeOfBirth].filter(Boolean).join(" à "))}${row("Nationalité", e.nationality)}${row("État civil", e.maritalStatus)}${row("Adresse de résidence", e.address)}${row("Téléphone", e.phone)}${row("E-mail", e.email)}${row("Pièce d'identité", [e.idType, e.idNumber].filter(Boolean).join(" n° "))}</table>
+<table>${row("Nom, postnom et prénom", name)}${e.employeeNo ? row("Matricule", e.employeeNo) : ""}${row("Sexe", e.gender === "M" ? "Masculin" : e.gender === "F" ? "Féminin" : "")}${row("Date et lieu de naissance", [fr(e.dateOfBirth), e.placeOfBirth].filter(Boolean).join(" à "))}${row("Nationalité", e.nationality)}${row("État civil", e.maritalStatus)}${row("Adresse de résidence", e.address)}${row("Téléphone", e.phone)}${row("E-mail", e.email)}${row("Pièce d'identité", [e.idType, e.idNumber].filter(Boolean).join(" n° "))}</table>
 
 <h2>2. Poste et conditions d'engagement</h2>
 <table>${row("Poste occupé", e.jobTitle)}${row("Département", DEPT[e.department || ""] || "")}${row("Supérieur hiérarchique", e.supervisor)}${row("Lieu de travail", e.workplace)}${row("Type de contrat", e.contractType)}${row("Date de début", fr(e.startDate))}${e.endDate ? row("Date de fin", fr(e.endDate)) : ""}${e.probationMonths ? row("Période d'essai", `${e.probationMonths} mois`) : ""}${row("Horaires de travail", e.schedule)}</table>

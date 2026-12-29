@@ -103,6 +103,8 @@ export const CARD_CSS = `
 .bmc .meta div b{display:block;font-size:1.12em;margin-top:.15em;font-variant-numeric:tabular-nums;letter-spacing:.03em}
 .bmc .foot{position:absolute;left:0;right:0;bottom:0;height:3.1em;display:flex;align-items:center;justify-content:space-between;padding:0 2.95em;font-size:.68em;color:#fff;font-weight:600;letter-spacing:.06em}
 .bmc .seal{position:absolute;right:1.4em;bottom:2.5em;width:5em;height:5em;opacity:.85}
+.bmc .qr{position:absolute;right:2em;bottom:3.2em;width:5.6em;height:5.6em;background:#fff;border-radius:.55em;padding:.45em;box-shadow:0 0 0 .1em rgba(122,31,43,.28),0 .2em .6em rgba(0,0,0,.12)}
+.bmc .qr svg{width:100%;height:100%;display:block}
 .bmc .seal svg{width:100%;height:100%}
 .bmc.back{background:linear-gradient(150deg,#2b0a11 0%,#4a0f1a 60%,#6c1a29 100%);color:#fff}
 .bmc.back .guil{background:repeating-radial-gradient(circle at 10% 90%,rgba(255,255,255,.05) 0 .12em,transparent .12em .55em)}
@@ -116,9 +118,8 @@ export const CARD_CSS = `
 .bmc.back .sig em{position:absolute;left:1.5em;bottom:.8em;font-style:normal;letter-spacing:.06em}
 .bmc.back .verify{position:absolute;left:0;right:0;bottom:0;height:3.9em;display:flex;align-items:center;justify-content:space-between;padding:0 3.1em;background:rgba(0,0,0,.35);font-size:.64em;color:rgba(255,255,255,.85);letter-spacing:.05em}
 .bmc.back .verify b{color:#fff;letter-spacing:.1em}
-.bmc.back .qr{position:absolute;right:2em;top:11.2em;width:5em;height:5em;background:#fff;border-radius:.5em;padding:.4em}
-.bmc.back .qr svg{width:100%;height:100%;display:block}
-.bmc.back .qrt{position:absolute;right:2em;top:32.4em;width:14em;white-space:nowrap;text-align:center;font-size:.5em;letter-spacing:.08em;color:rgba(255,255,255,.75);text-transform:uppercase}
+.bmc.back .seal{right:2em;bottom:auto;top:11.6em;width:6.2em;height:6.2em;opacity:.55;filter:brightness(0) invert(1)}
+.bmc.back .sig img{position:absolute;left:50%;top:.3em;transform:translateX(-50%);max-height:5.3em;max-width:80%;mix-blend-mode:multiply}
 `;
 
 export interface CardRenderOptions {
@@ -126,6 +127,8 @@ export interface CardRenderOptions {
   origin?: string;
   /** Shows a mention instead of a missing number / date (preview before approval). */
   preview?: boolean;
+  /** The holder's own signature (a picture), put in the "Signature du titulaire" box on the back. */
+  holderSignature?: string;
 }
 
 function frontHtml(c: Partial<ServiceCard>, o: CardRenderOptions): string {
@@ -141,17 +144,18 @@ function frontHtml(c: Partial<ServiceCard>, o: CardRenderOptions): string {
 <div class="photo">${photo ? `<img src="${esc(photo)}" alt="">` : "<i></i>"}</div>
 <div class="who"><div class="ln">${esc(`${c.lastName || "NOM"} ${c.middleName || ""}`.trim())}</div><div class="fn">${esc(c.firstName || "Prénom")}</div>
 <div class="job">${esc(c.jobTitle || "Poste occupé")}</div><span class="dep" style="background:${color}">${esc(DEPT_LABEL[c.department || ""] || "Département")}</span></div>
-<div class="meta"><div><span>N° de carte</span><b>${esc(number)}</b></div>${c.employeeNo ? `<div><span>Matricule</span><b>${esc(c.employeeNo)}</b></div>` : ""}</div>
-<div class="seal">${sealSvg("company", { size: 120, idPrefix: `cs-${esc(c.id || "p")}-f` })}</div>
+<div class="meta"><div><span>N° de carte</span><b>${esc(number)}</b></div><div><span>Matricule</span><b>${esc(c.employeeNo || (o.preview ? "automatique" : "—"))}</b></div></div>
+<div class="qr">${qrSvg(verificationUrl(c))}</div>
 <div class="foot" style="background:linear-gradient(90deg,${color},#4a0f1a)"><span>${esc(validText)}</span><span>bmcorporation-cd.com</span></div></div>`;
 }
 
 function backHtml(c: Partial<ServiceCard>, o: CardRenderOptions): string {
+  const sig = safeSrc(o.holderSignature);
   return `<div class="bmc back"><div class="guil"></div><div class="strip"></div>
 <div class="text"><b>Cette carte est strictement personnelle</b> et reste la propriété de Brightened Mind Corporation. Elle atteste que son titulaire fait partie du personnel de l'entreprise. En cas de perte ou de vol, prévenir immédiatement l'administration. Si vous trouvez cette carte, merci de la rapporter à l'adresse ci-dessous.</div>
 <div class="contact"><b>Brightened Mind Corporation</b>Kasumbalesa, route Lubumbashi, bâtiment Guy Ceta<br>+243 988 830 799 · info@bmcorporation-cd.com<br>bmcorporation-cd.com</div>
-<div class="qr">${qrSvg(verificationUrl(c))}</div><div class="qrt">Scanner pour vérifier</div>
-<div class="sigs"><div class="sig"><em>Signature du titulaire</em></div></div>
+<div class="seal">${sealSvg("company", { size: 140, idPrefix: `cs-${esc(c.id || "p")}-b` })}</div>
+<div class="sigs"><div class="sig">${sig ? `<img src="${esc(sig)}" alt="">` : ""}<em>Signature du titulaire</em></div></div>
 <div class="verify"><span>Vérifier : bmcorporation-cd.com/verification</span><b>${esc(c.number ? `${c.number} · ${c.verifyCode || ""}` : "N° à l'approbation")}</b></div></div>`;
 }
 
@@ -161,10 +165,10 @@ export function cardFaces(c: Partial<ServiceCard>, o: CardRenderOptions = {}): {
 }
 
 /** A page ready to print on a card printer: page 1 the front, page 2 the back, at the real size (85,6 × 54 mm). */
-export function printableCardsHtml(cards: { card: Partial<ServiceCard> }[], origin: string): string {
+export function printableCardsHtml(cards: { card: Partial<ServiceCard>; holderSignature?: string }[], origin: string): string {
   const pages = cards
-    .map(({ card }) => {
-      const f = cardFaces(card, { origin });
+    .map(({ card, holderSignature }) => {
+      const f = cardFaces(card, { origin, holderSignature });
       return `<section class="pg">${f.front}</section><section class="pg">${f.back}</section>`;
     })
     .join("");

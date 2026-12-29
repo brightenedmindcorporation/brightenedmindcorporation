@@ -4,7 +4,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
-import { refreshComplete } from "@/lib/staffProfileServer";
+import { refreshComplete, syncIdStatus } from "@/lib/staffProfileServer";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -35,6 +35,12 @@ export async function POST(request: Request) {
     if (file.size > 15 * 1024 * 1024) return NextResponse.json({ error: "Image trop lourde (15 Mo maximum)." }, { status: 400 });
     if (file.type && !file.type.startsWith("image/")) return NextResponse.json({ error: "Envoyez une photo de la pièce (JPG ou PNG)." }, { status: 400 });
 
+    // A verified document cannot be swapped by the person: what was compared with the number stays what is on file.
+    if (target.uid === caller.uid && caller.role !== "dg") {
+      const st = (await getAdminDb().collection("staffProfiles").doc(caller.uid).get()).data()?.idStatus;
+      if (st === "verified") return NextResponse.json({ error: "Votre pièce d'identité a déjà été vérifiée : la photo ne se remplace plus ici. Demandez-le à l'administration." }, { status: 403 });
+    }
+
     let out: Buffer = Buffer.alloc(0);
     try {
       const input = Buffer.from(await file.arrayBuffer());
@@ -50,6 +56,7 @@ export async function POST(request: Request) {
     const db = getAdminDb();
     await db.collection("staffIdScans").doc(`${target.uid}_${s}`).set({ uid: target.uid, side: s, mime: "image/webp", data: out, at: new Date().toISOString() });
     await db.collection("staffProfiles").doc(target.uid).set(s === "front" ? { hasIdFront: true } : { hasIdBack: true }, { merge: true });
+    await syncIdStatus(target.uid, { changed: true });
     const pub = await refreshComplete(target.uid);
     await logTrail(caller, { action: "profile.id-scan", summary: `A enregistré la photo de ${target.uid === caller.uid ? "sa" : `la`} pièce d'identité${target.uid === caller.uid ? "" : ` de ${target.name}`} (${s === "front" ? "recto" : "verso"})`, target: { type: "staff", id: target.uid, label: target.name } });
     return NextResponse.json({ ok: true, side: s, complete: pub.complete });

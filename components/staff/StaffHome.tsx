@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2, Clock, FileText, GraduationCap, History, Receipt, ShieldCheck, Users, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2, Clock, FileText, GraduationCap, History, IdCard, Receipt, ShieldCheck, Users, Wallet } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { ROLE_LABELS, type StaffRole } from "@/lib/roles";
 import type { Money } from "@/lib/reports";
+import type { ServiceCard } from "@/lib/serviceCard";
+import ServiceCardView from "@/components/staff/ServiceCardView";
 import { workspaceTheme } from "@/components/staff/theme";
 
 export interface Overview {
@@ -15,6 +17,7 @@ export interface Overview {
   attention: { pendingApprovals: number; invoicesNoFile: number; invoicesToJustify: number; invoicesUnchecked: number };
   recent: { id: string; at: string; actorName: string; summary: string; action: string }[];
   team: { uid: string; name: string; role: string; actions: number; lastAt: string }[];
+  myCard?: ServiceCard | null;
 }
 
 const usd = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} $`;
@@ -254,6 +257,21 @@ export default function StaffHome({ role, department, name, title, onGo, preview
               <button onClick={() => onGo("trail")} className="mt-4 text-sm font-bold hover:underline" style={{ color: theme.accent }}>Voir toute la traçabilité →</button>
             </Card>
           </div>
+
+          {data.myCard && (
+            <Card title="Ma carte de service" icon={<IdCard size={16} className="text-ink-faint" />}>
+              <div className="flex flex-wrap items-center gap-5">
+                <ServiceCardView card={data.myCard} width={300} />
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="font-bold text-ink">{data.myCard.status === "issued" ? "Votre carte est émise." : "Votre carte est approuvée."}</p>
+                  <p className="text-sm text-ink-soft mt-1">
+                    {data.myCard.status === "issued" ? "Vous pouvez la consulter à tout moment, et la prendre en PDF ou en photo." : "Elle sera imprimée par l'administration. En attendant, vous pouvez déjà la voir et la prendre en PDF ou en photo."}
+                  </p>
+                  <button onClick={() => onGo("cards")} className="mt-3 px-4 min-h-[44px] rounded-xl text-white text-sm font-bold" style={{ background: `linear-gradient(135deg, ${theme.from}, ${theme.accent})` }}>Voir et télécharger ma carte</button>
+                </div>
+              </div>
+            </Card>
+          )}
 
           {role === "director" && data.team.length > 0 && (
             <Card title="Votre équipe ce mois-ci" icon={<Users size={16} className="text-ink-faint" />}>

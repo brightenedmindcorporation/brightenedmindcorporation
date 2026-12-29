@@ -4,6 +4,7 @@ import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
 import { cleanEngagement, nextEngagementNumber, toEngagement } from "@/lib/engagementsServer";
+import { ensureStaffMatricule } from "@/lib/matriculeServer";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,8 @@ export async function POST(request: Request) {
     const cleaned = cleanEngagement(await request.json().catch(() => ({})));
     if ("error" in cleaned) return NextResponse.json({ error: cleaned.error }, { status: 400 });
     const number = await nextEngagementNumber();
-    const doc = { ...cleaned.fields, number, status: "draft", createdByName: caller.name, createdByUid: caller.uid, createdAt: new Date() };
+    const employeeNo = cleaned.fields.staffUid ? (await ensureStaffMatricule(String(cleaned.fields.staffUid))) || "" : "";
+    const doc = { ...cleaned.fields, employeeNo, number, status: "draft", createdByName: caller.name, createdByUid: caller.uid, createdAt: new Date() };
     const ref = await getAdminDb().collection("engagements").add(doc);
     const who = `${cleaned.fields.firstName} ${cleaned.fields.lastName}`;
     await logTrail(caller, { action: "engagement.create", summary: `A établi le formulaire d'engagement ${number} de ${who} (${cleaned.fields.jobTitle})`, department: cleaned.fields.department === "direction" ? null : (cleaned.fields.department as any), target: { type: "engagement", id: ref.id, label: who } });

@@ -1,6 +1,12 @@
 /** The personal file of a team member: shared by the server and the profile form (no secrets in this file). */
 export const ID_TYPES = ["Carte d'électeur", "Passeport", "Permis de conduire", "Carte de service", "Autre pièce officielle"] as const;
 
+export type IdStatus = "pending" | "verified" | "rejected";
+export const ID_STATUS_LABELS: Record<IdStatus, string> = { pending: "Pièce à vérifier", verified: "Pièce vérifiée", rejected: "Pièce non conforme" };
+
+/** The identity of a document, whatever the spaces, dashes or case: two accounts cannot carry the same one. */
+export const idKey = (type: string, number: string) => `${type}|${number.toUpperCase().replace(/[^A-Z0-9]/g, "")}`;
+
 /** Shown to everyone in the team (name card, team list). */
 export interface PublicProfile {
   photoUrl?: string;
@@ -9,6 +15,10 @@ export interface PublicProfile {
   hasIdBack?: boolean;
   /** A signature is registered: it is put on the receipts this person establishes. */
   hasSignature?: boolean;
+  /** Control of the identity document by the administration (typed data compared with the photo). */
+  idStatus?: IdStatus;
+  idNote?: string;
+  idVerifiedAt?: string;
   complete: boolean;
   updatedAt?: string;
 }

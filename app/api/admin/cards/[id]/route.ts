@@ -4,7 +4,7 @@ import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
 import { can, isDepartment } from "@/lib/roles";
-import { addMonths, cleanCardInput, isDate, newVerifyCode, nextCardNumber, toCard } from "@/lib/serviceCardsServer";
+import { addMonths, cleanCardInput, isDate, matriculeForCard, newVerifyCode, nextCardNumber, toCard } from "@/lib/serviceCardsServer";
 import { createNotification } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +37,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       case "approve": {
         if (!isDG) throw new AuthError("Seule l'administration approuve les cartes.", 403);
         if (d.status !== "submitted") return NextResponse.json({ error: "Cette demande n'est pas en attente." }, { status: 400 });
+        // A card is only made for a person whose identity document has been verified (number compared with the photo).
+        if (d.holderUid) {
+          const idStatus = (await getAdminDb().collection("staffProfiles").doc(d.holderUid).get()).data()?.idStatus;
+          if (idStatus !== "verified") return NextResponse.json({ error: `Vérifiez d'abord la pièce d'identité de ${who} : onglet Équipe, « Voir le dossier », puis « Conforme ».` }, { status: 400 });
+        }
         const number = await nextCardNumber();
         const validUntil = isDate(body.validUntil) ? String(body.validUntil) : addMonths(24);
         await ref.update({ status: "approved", number, verifyCode: newVerifyCode(), validUntil, decidedByName: caller.name, decidedAt: now, decisionNote: "" });
@@ -83,6 +88,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         const cleaned = cleanCardInput({ ...d, ...body });
         if ("error" in cleaned) return NextResponse.json({ error: cleaned.error }, { status: 400 });
         const patch: Record<string, unknown> = { ...cleaned.fields };
+        // The matricule follows the person: kept as it is, unless the card now belongs to another member of the team.
+        const holderChanged = String(cleaned.fields.holderUid || "") !== String(d.holderUid || "");
+        if (!d.employeeNo || (holderChanged && cleaned.fields.holderUid)) patch.employeeNo = await matriculeForCard(String(cleaned.fields.holderUid || ""));
         if (isDG) {
           if (isDepartment(body.department) || body.department === "direction") patch.department = body.department;
           if (isDate(body.validUntil)) patch.validUntil = body.validUntil;

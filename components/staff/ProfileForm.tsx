@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, CheckCircle2, Eraser, IdCard, Lock, PenLine, Trash2, Upload } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { compressImage } from "@/lib/imageClient";
-import { ID_TYPES, REQUIRED_LABELS } from "@/lib/staffProfile";
+import { ID_STATUS_LABELS, ID_TYPES, REQUIRED_LABELS, type IdStatus } from "@/lib/staffProfile";
 import { workspaceTheme } from "@/components/staff/theme";
 import PhotoCropper from "@/components/staff/PhotoCropper";
 import type { StaffRole } from "@/lib/roles";
@@ -15,6 +15,9 @@ interface Profile {
   hasIdFront?: boolean;
   hasIdBack?: boolean;
   hasSignature?: boolean;
+  matricule?: string;
+  idStatus?: IdStatus;
+  idNote?: string;
   complete?: boolean;
   dateOfBirth?: string;
   address?: string;
@@ -217,6 +220,8 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
     }
   };
 
+  const locked = p.idStatus === "verified"; // a verified document is changed by the administration only
+  const lockedField = locked ? "opacity-70 cursor-not-allowed" : "";
   const total = REQUIRED_LABELS.length;
   const pct = Math.round(((total - missing.length) / total) * 100);
 
@@ -246,7 +251,7 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
 
       <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
         <div className="flex items-center justify-between gap-3">
-          <p className="font-bold text-ink">Dossier complété à {pct} %</p>
+          <p className="font-bold text-ink">Dossier complété à {pct} %{p.matricule ? <span className="ml-3 text-sm font-semibold text-ink-soft">· Matricule {p.matricule}</span> : null}</p>
           {missing.length === 0 && <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600 dark:text-emerald-400"><CheckCircle2 size={18} /> Complet</span>}
         </div>
         <div className="mt-3 h-2.5 rounded-full bg-surface-alt overflow-hidden"><div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${theme.from}, ${theme.accent})` }} /></div>
@@ -276,19 +281,29 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
       {/* Identity and contact */}
       <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm space-y-4">
         <h3 className="font-bold text-ink">Coordonnées et pièce d&apos;identité</h3>
+        {p.idStatus && (
+          <div role="status" className={`rounded-xl border px-4 py-3 text-sm ${p.idStatus === "verified" ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : p.idStatus === "rejected" ? "border-red-600/40 bg-red-500/10 text-ink" : "border-amber-600/40 bg-amber-500/10 text-ink"}`}>
+            <b>{ID_STATUS_LABELS[p.idStatus]}.</b>{" "}
+            {p.idStatus === "verified"
+              ? "L'administration a comparé les informations avec la photo. Pour les modifier, contactez-la."
+              : p.idStatus === "rejected"
+                ? `${p.idNote || "Les informations ne correspondent pas à la pièce."} Corrigez-les puis enregistrez : la pièce sera revérifiée.`
+                : "L'administration compare le numéro et la date de naissance saisis avec la photo de la pièce. Ils doivent être exactement identiques, et la photo bien lisible."}
+          </div>
+        )}
         <div className="grid sm:grid-cols-2 gap-4">
           <div><label className={label}>Numéro de téléphone</label><input value={p.phone || ""} onChange={set("phone")} inputMode="tel" placeholder="+243 …" className={field} /></div>
-          <div><label className={label}>Date de naissance</label><input type="date" value={p.dateOfBirth || ""} onChange={set("dateOfBirth")} className={field} /></div>
+          <div><label className={label}>Date de naissance</label><input type="date" value={p.dateOfBirth || ""} onChange={set("dateOfBirth")} disabled={locked} className={`${field} ${lockedField}`} /></div>
           <div className="sm:col-span-2"><label className={label}>Adresse de résidence</label><input value={p.address || ""} onChange={set("address")} placeholder="Avenue, numéro, quartier, commune, ville" className={field} /></div>
           <div>
             <label className={label}>Type de pièce d&apos;identité</label>
-            <select value={p.idType || ""} onChange={set("idType")} className={field}>
+            <select value={p.idType || ""} onChange={set("idType")} disabled={locked} className={`${field} ${lockedField}`}>
               <option value="">Choisir…</option>
               {ID_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
-          <div><label className={label}>Numéro de la pièce</label><input value={p.idNumber || ""} onChange={set("idNumber")} autoComplete="off" className={field} /></div>
-          <div><label className={label}>Date d&apos;expiration (si indiquée)</label><input type="date" value={p.idExpiry || ""} onChange={set("idExpiry")} className={field} /></div>
+          <div><label className={label}>Numéro de la pièce (identique à la photo)</label><input value={p.idNumber || ""} onChange={set("idNumber")} autoComplete="off" disabled={locked} className={`${field} ${lockedField}`} /></div>
+          <div><label className={label}>Date d&apos;expiration (si indiquée)</label><input type="date" value={p.idExpiry || ""} onChange={set("idExpiry")} disabled={locked} className={`${field} ${lockedField}`} /></div>
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4 pt-2">
@@ -301,7 +316,7 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
                 <div className="h-32 rounded-lg bg-surface border border-line flex items-center justify-center overflow-hidden">
                   {img ? <img src={img} alt={`Pièce d'identité, ${side}`} className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-ink-faint">{has ? "Chargement…" : "Aucune image"}</span>}
                 </div>
-                <label className="mt-2 inline-flex items-center gap-2 px-3 min-h-[44px] rounded-xl border border-line text-sm font-semibold text-ink-soft hover:text-ink cursor-pointer">
+                <label className={`mt-2 inline-flex items-center gap-2 px-3 min-h-[44px] rounded-xl border border-line text-sm font-semibold text-ink-soft ${locked ? "opacity-60 pointer-events-none" : "hover:text-ink cursor-pointer"}`}>
                   <Upload size={16} /> {busy === `/api/staff/profile/id-scan${side}` ? "Envoi…" : has ? "Remplacer" : "Photographier ou choisir"}
                   <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => upload("/api/staff/profile/id-scan", "file", e.target.files?.[0], { side }, "Pièce d'identité enregistrée.")} />
                 </label>

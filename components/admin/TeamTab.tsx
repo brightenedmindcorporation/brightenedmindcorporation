@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { auth } from "@/lib/firebase";
 import { ASSIGNABLE_ROLES, DEPARTMENTS, ROLE_LABELS, departmentLabel, type Department, type StaffRole } from "@/lib/roles";
 import { SUGGESTED_JOB_TITLES } from "@/lib/jobTitles";
-import { ID_TYPES } from "@/lib/staffProfile";
+import { ID_STATUS_LABELS, ID_TYPES, type IdStatus } from "@/lib/staffProfile";
 import { compressImage } from "@/lib/imageClient";
 import PhotoCropper from "@/components/staff/PhotoCropper";
 
@@ -19,6 +19,8 @@ interface Member {
   photoUrl?: string;
   phone?: string;
   profileComplete?: boolean;
+  matricule?: string;
+  idStatus?: IdStatus | "";
 }
 
 async function authedFetch(url: string, init: RequestInit = {}) {
@@ -236,7 +238,7 @@ export default function TeamTab() {
       </div>
 
       {toCrop && <PhotoCropper file={toCrop} aspect={1} outputWidth={720} title="Cadrer la photo de profil" onCancel={() => setToCrop(null)} onDone={(f) => { setToCrop(null); setPhoto(f); }} />}
-      {dossier && <DossierModal member={dossier} onClose={() => setDossier(null)} />}
+      {dossier && <DossierModal member={dossier} onClose={() => setDossier(null)} onChanged={load} />}
 
       <div className="space-y-3">
         {loading ? (
@@ -265,6 +267,8 @@ export default function TeamTab() {
                     <span className="text-sm font-semibold px-3 py-1 rounded-full bg-red-500/10 text-red-500 border border-red-700/30">
                       Accès : {ROLE_LABELS[m.role] ?? m.role}
                     </span>
+                    {m.idStatus && <span className={`text-sm font-semibold px-3 py-1 rounded-full border ${m.idStatus === "verified" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-600/30" : m.idStatus === "rejected" ? "bg-red-500/10 text-red-500 border-red-600/30" : "bg-amber-500/10 text-amber-600 border-amber-600/30"}`}>{ID_STATUS_LABELS[m.idStatus]}</span>}
+                    {m.matricule && <span className="text-sm font-bold px-3 py-1 rounded-full border border-line text-ink tabular-nums">{m.matricule}</span>}
                     <span className={`text-sm font-semibold px-3 py-1 rounded-full border ${m.profileComplete ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-600/30" : "bg-amber-500/10 text-amber-600 border-amber-600/30"}`}>
                       {m.profileComplete ? "Dossier complet" : "Dossier incomplet"}
                     </span>
@@ -305,13 +309,14 @@ export default function TeamTab() {
 }
 
 /** The personal file of one member, read by the DG. Opening it is written in the trail; the ID card pictures come through the sign-in. */
-function DossierModal({ member, onClose }: { member: Member; onClose: () => void }) {
+function DossierModal({ member, onClose, onChanged }: { member: Member; onClose: () => void; onChanged: () => void }) {
   const [data, setData] = useState<any>(null);
   const [missing, setMissing] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [front, setFront] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [deciding, setDeciding] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -370,6 +375,7 @@ function DossierModal({ member, onClose }: { member: Member; onClose: () => void
             <p className="mt-4 text-xs text-ink-faint">L&apos;ouverture de ce dossier est enregistrée dans la traçabilité.</p>
             {missing.length > 0 && <p className="mt-2 text-sm text-amber-600">Il manque : {missing.join(" · ")}.</p>}
             <div className="mt-3">
+              {row("Matricule", member.matricule)}
               {row("Téléphone", data.phone)}
               {row("Date de naissance", data.dateOfBirth)}
               {row("Adresse", data.address)}
@@ -378,6 +384,53 @@ function DossierModal({ member, onClose }: { member: Member; onClose: () => void
               {row("Expiration", data.idExpiry)}
               {row("Personne à prévenir", [data.emergencyName, data.emergencyPhone].filter(Boolean).join(" · "))}
               {row("Signature enregistrée", data.hasSignature ? "Oui" : "Non")}
+            </div>
+            <div className="mt-4 rounded-xl border border-line bg-surface-alt p-4 space-y-2">
+              <p className="text-sm font-bold text-ink">Contrôle de la pièce d&apos;identité · {data.idStatus ? ID_STATUS_LABELS[data.idStatus as IdStatus] : "pas encore de pièce complète"}</p>
+              <p className="text-xs text-ink-soft">Affichez les images, puis comparez avec ce qui est saisi ci-dessus : le <b>numéro</b> ({data.idNumber || "—"}), la <b>date de naissance</b> ({data.dateOfBirth || "—"}) et le <b>nom</b> ({member.name}). Tout doit être identique à la photo, qui doit être lisible.</p>
+              {data.idNote && <p className="text-xs text-ink">Dernière remarque : {data.idNote}</p>}
+              {data.idStatus && data.hasIdFront && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    disabled={deciding || data.idStatus === "verified"}
+                    onClick={async () => {
+                      setDeciding(true);
+                      try {
+                        const r = await authedFetch(`/api/admin/staff/${member.id}/profile`, { method: "PATCH", body: JSON.stringify({ action: "verify" }) });
+                        setData(r.profile);
+                        onChanged();
+                      } catch (e: any) {
+                        setError(e.message);
+                      } finally {
+                        setDeciding(false);
+                      }
+                    }}
+                    className="px-4 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold"
+                  >
+                    Conforme : valider la pièce
+                  </button>
+                  <button
+                    disabled={deciding}
+                    onClick={async () => {
+                      const note = window.prompt("Qu'est-ce qui ne correspond pas ? (numéro, nom, date de naissance, photo illisible…) Ce message sera montré à la personne :", "");
+                      if (!note || !note.trim()) return;
+                      setDeciding(true);
+                      try {
+                        const r = await authedFetch(`/api/admin/staff/${member.id}/profile`, { method: "PATCH", body: JSON.stringify({ action: "reject", note }) });
+                        setData(r.profile);
+                        onChanged();
+                      } catch (e: any) {
+                        setError(e.message);
+                      } finally {
+                        setDeciding(false);
+                      }
+                    }}
+                    className="px-4 min-h-[44px] rounded-xl border border-red-600/50 text-red-500 text-sm font-bold disabled:opacity-50"
+                  >
+                    Non conforme
+                  </button>
+                </div>
+              )}
             </div>
             {(data.hasIdFront || data.hasIdBack) && (
               <div className="mt-4">

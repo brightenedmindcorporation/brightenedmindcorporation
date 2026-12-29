@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const people = staffSnap.docs
       .map((d) => ({ uid: d.id, ...(d.data() as any) }))
       .filter((s) => s.active !== false && s.role !== "auditor" && (oversees(caller.role) || s.department === caller.department))
-      .map((s) => ({ uid: s.uid, name: s.name, jobTitle: s.jobTitle || "", department: s.department || "", photoUrl: photos.get(s.uid) || "" }))
+      .map((s) => ({ uid: s.uid, name: s.name, jobTitle: s.jobTitle || "", department: s.department || "", matricule: s.matricule || "", photoUrl: photos.get(s.uid) || "" }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return NextResponse.json({ people });
   } catch (error: any) {

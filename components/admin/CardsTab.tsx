@@ -7,6 +7,8 @@ import { CARD_STATUS_LABELS, cardMissing, printableCardsHtml, type CardStatus, t
 import { DEPARTMENTS, departmentLabel, type StaffRole } from "@/lib/roles";
 import ServiceCardView from "@/components/staff/ServiceCardView";
 import PhotoCropper from "@/components/staff/PhotoCropper";
+import { cardFileName, downloadBlob, renderCardFace, renderCardPdf } from "@/lib/cardExport";
+import { fetchSignatureDataUrl, useHolderSignature } from "@/lib/cardSignature";
 
 const field = "w-full bg-surface-alt border border-line rounded-xl px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:outline-none focus:border-red-600/60 min-h-[44px]";
 const label = "block text-sm font-semibold text-ink-soft mb-1";
@@ -25,6 +27,7 @@ interface Person {
   name: string;
   jobTitle: string;
   department: string;
+  matricule?: string;
   photoUrl: string;
 }
 
@@ -51,6 +54,7 @@ export default function CardsTab({ role, department }: { role: StaffRole; depart
   const [editing, setEditing] = useState<Partial<ServiceCard> | null>(null);
   const [filter, setFilter] = useState<"todo" | "print" | "issued" | "other">(isDG ? "todo" : "other");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [viewing, setViewing] = useState<ServiceCard | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -95,7 +99,8 @@ export default function CardsTab({ role, department }: { role: StaffRole; depart
       setNotice({ ok: false, text: "Autorisez l'ouverture de fenêtres pour imprimer les cartes." });
       return;
     }
-    w.document.write(printableCardsHtml(list.map((card) => ({ card })), window.location.origin));
+    const withSignatures = await Promise.all(list.map(async (card) => ({ card, holderSignature: await fetchSignatureDataUrl(card.holderUid) })));
+    w.document.write(printableCardsHtml(withSignatures, window.location.origin));
     w.document.close();
     try {
       for (const c of list) await api(`/api/admin/cards/${c.id}`, { method: "PATCH", body: JSON.stringify({ action: "print" }) });
@@ -135,6 +140,8 @@ export default function CardsTab({ role, department }: { role: StaffRole; depart
         </button>
       </div>
 
+      {viewing && <CardViewer card={viewing} onClose={() => setViewing(null)} />}
+
       {notice && (
         <div role={notice.ok ? "status" : "alert"} className={`rounded-xl border px-4 py-3 text-sm flex justify-between gap-3 ${notice.ok ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-red-600/40 bg-red-500/10 text-ink"}`}>
           <span>{notice.text}</span>
@@ -166,7 +173,7 @@ export default function CardsTab({ role, department }: { role: StaffRole; depart
           {shown.map((c) => (
             <li key={c.id} className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
               <div className="flex flex-wrap gap-4">
-                <ServiceCardView card={c} width={250} options={{ preview: true }} />
+                <button onClick={() => setViewing(c)} aria-label={`Voir la carte de ${c.firstName} ${c.lastName}`} className="text-left rounded-xl focus:outline-none focus:ring-2 focus:ring-red-600"><ServiceCardView card={c} width={250} options={{ preview: true }} /></button>
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="font-bold text-ink">{c.firstName} {c.lastName}</p>
                   <p className="text-sm text-ink-soft">{c.jobTitle} · {c.department === "direction" ? "Direction Générale" : departmentLabel(c.department)}</p>
@@ -180,6 +187,7 @@ export default function CardsTab({ role, department }: { role: StaffRole; depart
                   </p>
                   {c.decisionNote && <p className="text-sm text-ink mt-2">Motif : {c.decisionNote}</p>}
                   <div className="flex flex-wrap gap-2 mt-3">
+                    <button onClick={() => setViewing(c)} className="px-3 min-h-[40px] rounded-lg border border-line text-sm font-bold text-ink hover:border-red-600/50">{["approved", "issued"].includes(c.status) ? "Voir et télécharger la carte" : "Voir la carte"}</button>
                     {isDG && c.status === "approved" && filter === "print" && (
                       <label className="inline-flex items-center gap-2 text-sm font-semibold text-ink-soft min-h-[40px]">
                         <input type="checkbox" checked={selected.has(c.id)} onChange={() => setSelected((s) => { const n = new Set(s); n.has(c.id) ? n.delete(c.id) : n.add(c.id); return n; })} /> Sélectionner
@@ -212,6 +220,7 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
   const [error, setError] = useState("");
   const [toCrop, setToCrop] = useState<File | null>(null);
   const editingId = initial.id;
+  const holderSignature = useHolderSignature(c.holderUid);
 
   useEffect(() => {
     api("/api/staff/directory").then((r) => setPeople(r.people || [])).catch(() => {});
@@ -225,7 +234,7 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
     if (!p) return;
     const parts = p.name.trim().split(/\s+/);
     // "Prénom Nom Postnom" is the usual order in the team list: the first word is taken as the first name, the rest is up to the person to adjust.
-    setC((v) => ({ ...v, holderUid: p.uid, firstName: parts[0] || "", lastName: (parts[1] || "").toUpperCase(), middleName: parts.slice(2).join(" ").toUpperCase(), jobTitle: p.jobTitle || v.jobTitle, department: isDG ? p.department || v.department : v.department, photoUrl: p.photoUrl || v.photoUrl }));
+    setC((v) => ({ ...v, holderUid: p.uid, firstName: parts[0] || "", lastName: (parts[1] || "").toUpperCase(), middleName: parts.slice(2).join(" ").toUpperCase(), jobTitle: p.jobTitle || v.jobTitle, department: isDG ? p.department || v.department : v.department, photoUrl: p.photoUrl || v.photoUrl, employeeNo: p.matricule || "" }));
   };
 
   const upload = async (file?: File) => {
@@ -298,7 +307,7 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
                 <input value={departmentLabel(department)} disabled className={`${field} opacity-70`} />
               )}
             </div>
-            <div><label className={label}>Matricule (facultatif)</label><input value={c.employeeNo || ""} onChange={set("employeeNo")} className={field} /></div>
+            <div><label className={label}>Matricule</label><p className="min-h-[44px] flex items-center px-3 rounded-xl border border-dashed border-line text-sm text-ink-soft">{c.employeeNo || "Attribué automatiquement"}</p></div>
             {isDG && <div><label className={label}>Valable jusqu'au</label><input type="date" value={c.validUntil || ""} onChange={set("validUntil")} className={field} /></div>}
           </div>
           <div className="flex flex-wrap items-center gap-4">
@@ -332,9 +341,73 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
               ))}
             </div>
           </div>
-          <div className="flex justify-center"><ServiceCardView card={c} side={side} width={420} options={{ preview: true }} /></div>
+          <div className="flex justify-center"><ServiceCardView card={c} side={side} width={420} options={{ preview: true, holderSignature }} /></div>
           <p className="text-xs text-ink-faint">Le numéro de carte et la date de validité sont fixés par l&apos;administration à l&apos;approbation. Ce que vous voyez est ce qui sera imprimé.</p>
         </section>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The card on screen, front and back, as soon as it is approved: its holder (and the person who asked) can take it as a
+ * PDF at the real card size, or as a picture of each face. It never replaces the printed card: the QR code and the
+ * verification code still tell whether it is valid.
+ */
+function CardViewer({ card, onClose }: { card: ServiceCard; onClose: () => void }) {
+  const [side, setSide] = useState<"front" | "back">("front");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const ready = card.status === "approved" || card.status === "issued";
+  const holderSignature = useHolderSignature(card.holderUid);
+
+  const run = async (what: string, job: () => Promise<void>) => {
+    setBusy(what);
+    setError("");
+    try {
+      await job();
+    } catch (e: any) {
+      setError(e?.message || "Le téléchargement a échoué. Réessayez.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const pdf = () => run("pdf", async () => downloadBlob(await renderCardPdf(card, holderSignature), `${cardFileName(card, "pdf").replace(/-pdf$/, "")}.pdf`));
+  const png = (s: "front" | "back") => run(s, async () => downloadBlob(await renderCardFace(card, s, { scale: 2, format: "png", holderSignature }), `${cardFileName(card, s === "front" ? "recto" : "verso")}.png`));
+  const btn = "px-4 min-h-[44px] rounded-xl text-sm font-bold disabled:opacity-60";
+
+  return (
+    <div className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Carte de service">
+      <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl bg-surface border border-line p-5 text-ink shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-lg">{card.firstName} {card.lastName}</h3>
+            <p className="text-sm text-ink-soft">{card.jobTitle}{card.number ? ` · ${card.number}` : ""}</p>
+          </div>
+          <button onClick={onClose} aria-label="Fermer" className="w-10 h-10 rounded-lg text-ink-faint hover:text-ink">✕</button>
+        </div>
+
+        <div className="flex gap-2 mt-4">
+          {(["front", "back"] as const).map((s) => (
+            <button key={s} onClick={() => setSide(s)} className={`px-4 min-h-[40px] rounded-xl border text-sm font-bold ${side === s ? "bg-red-700 text-white border-red-700" : "border-line text-ink-soft"}`}>{s === "front" ? "Recto" : "Verso"}</button>
+          ))}
+        </div>
+        <div className="mt-4 flex justify-center"><ServiceCardView card={card} side={side} width={480} options={{ preview: !ready, holderSignature }} /></div>
+
+        {ready ? (
+          <div className="mt-5 space-y-3">
+            <p className="text-sm text-ink-soft">{card.status === "issued" ? "Votre carte est émise." : "Votre carte est approuvée : l'administration va l'imprimer."} Prenez-la dès maintenant :</p>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={pdf} disabled={busy !== null} className={`${btn} bg-red-700 hover:bg-red-600 text-white`}>{busy === "pdf" ? "Préparation…" : "Télécharger en PDF"}</button>
+              <button onClick={() => png("front")} disabled={busy !== null} className={`${btn} border border-line text-ink hover:border-red-600/50`}>{busy === "front" ? "Préparation…" : "Photo du recto"}</button>
+              <button onClick={() => png("back")} disabled={busy !== null} className={`${btn} border border-line text-ink hover:border-red-600/50`}>{busy === "back" ? "Préparation…" : "Photo du verso"}</button>
+            </div>
+            {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+            <p className="text-xs text-ink-faint">Le PDF est au format réel d'une carte (85,6 × 54 mm), recto puis verso. Le code QR au dos permet de vérifier que la carte est authentique.</p>
+          </div>
+        ) : (
+          <p className="mt-5 text-sm text-ink-soft">{card.status === "submitted" ? "Aperçu de la demande. Le téléchargement sera possible dès l'approbation par l'administration." : "Cette carte n'est plus valable : le téléchargement n'est pas disponible."}</p>
+        )}
       </div>
     </div>
   );

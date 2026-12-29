@@ -91,6 +91,31 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] « Enregistrer la signature » le passe en cours ; un formulaire signé ne se modifie plus ; « Mettre fin » demande un motif.
 - [ ] La traçabilité ne montre jamais le salaire.
 
+**Concordance de la pièce d'identité**
+- [ ] Un même numéro de pièce ne peut pas être enregistré pour deux comptes (espaces, tirets et majuscules ne comptent pas).
+- [ ] Dès que type, numéro et photo du recto sont fournis, la pièce passe à « Pièce à vérifier » (visible dans Équipe).
+- [ ] L'administration ouvre le dossier, affiche les images, compare numéro, date de naissance et nom, puis « Conforme » ou « Non conforme » (avec le motif, montré à la personne).
+- [ ] Une fois vérifiée, la personne ne peut plus modifier type, numéro, date de naissance, expiration ni remplacer la photo ; seule l'administration le peut, et cela remet la pièce à « à vérifier ».
+- [ ] Une pièce « non conforme » corrigée par la personne repasse à « à vérifier ».
+- [ ] L'approbation d'une carte de service pour un membre de l'équipe est refusée tant que sa pièce n'est pas vérifiée.
+
+**Carte : QR code et signature**
+- [ ] Le QR code est au recto, en bas à droite ; le scanner ouvre /verification avec le numéro et le code déjà remplis.
+- [ ] La signature enregistrée dans le profil du titulaire apparaît dans la case « Signature du titulaire » au verso (aperçu, PDF, photo, impression).
+- [ ] Une carte saisie à la main est rattachée automatiquement au compte de la personne quand le nom correspond à un seul compte ; sinon, choisir la personne dans la liste « Remplir avec une personne de l'équipe ».
+
+**Matricules automatiques**
+- [ ] Chaque compte d'équipe créé reçoit un matricule `BM-0001`, `BM-0002`… visible dans Équipe, dans « Mon profil » et dans le dossier ; les comptes déjà créés en reçoivent un à l'ouverture de l'onglet Équipe.
+- [ ] La carte de service reprend automatiquement le matricule de son titulaire ; pour une personne sans compte, un nouveau numéro est attribué. Plus de saisie à la main.
+- [ ] Le formulaire d'engagement reprend le matricule quand la personne est choisie dans l'équipe.
+- [ ] Un matricule ne change jamais (changement de poste ou de département compris) et n'est jamais attribué deux fois.
+
+**Voir et prendre sa carte avant l'impression**
+- [ ] Dès l'approbation, la personne concernée (si la carte a été faite pour un membre de l'équipe) et celle qui l'a demandée voient la carte dans Cartes, en grand, recto et verso.
+- [ ] Sur l'accueil de la personne, un encart « Ma carte de service » apparaît avec « Voir et télécharger ma carte ».
+- [ ] « Télécharger en PDF » donne 2 pages au format carte (recto puis verso) ; « Photo du recto » et « Photo du verso » donnent des images PNG.
+- [ ] Une demande encore en attente se voit mais ne se télécharge pas ; une carte révoquée ou refusée ne se télécharge pas.
+
 **Recadrage des photos**
 - [ ] Photo de profil, photo de carte de service et photo donnée à la création d'un compte : une fenêtre de recadrage s'ouvre (déplacer, zoomer, tourner) avant l'envoi.
 

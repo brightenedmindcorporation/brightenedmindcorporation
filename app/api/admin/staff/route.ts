@@ -8,6 +8,8 @@ import { logTrail } from "@/lib/auditTrail";
 import { ROLE_LABELS, departmentLabel, isAssignableRole, isDepartment } from "@/lib/roles";
 import { ADMIN_EMAIL } from "@/lib/teacherAuth";
 import { cleanJobTitle } from "@/lib/jobTitles";
+import { ensureStaffMatricule } from "@/lib/matriculeServer";
+import { syncIdStatus } from "@/lib/staffProfileServer";
 import { sendWithText } from "@/lib/mailText";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +26,22 @@ export async function GET(request: Request) {
     await getStaffCaller(bearer(request), "team.manage");
     const snap = await getAdminDb().collection("staff").get();
     const profiles = new Map((await getAdminDb().collection("staffProfiles").get()).docs.map((p) => [p.id, p.data()]));
-    const staff = snap.docs.map((d) => ({ id: d.id, ...d.data(), photoUrl: profiles.get(d.id)?.photoUrl || "", phone: profiles.get(d.id)?.phone || "", profileComplete: Boolean(profiles.get(d.id)?.complete) }));
+    // Accounts created before matricules existed get theirs now, oldest first.
+    const missing = snap.docs.filter((d) => !d.data().matricule).sort((a, b) => String(a.data().createdAt).localeCompare(String(b.data().createdAt)));
+    const given = new Map<string, string>();
+    for (const d of missing) {
+      const m = await ensureStaffMatricule(d.id);
+      if (m) given.set(d.id, m);
+    }
+    // Files completed before the identity control existed are put under control now.
+    for (const d of snap.docs) {
+      const prof = profiles.get(d.id);
+      if (prof?.hasIdFront && !prof.idStatus) {
+        await syncIdStatus(d.id);
+        prof.idStatus = (await getAdminDb().collection("staffProfiles").doc(d.id).get()).data()?.idStatus;
+      }
+    }
+    const staff = snap.docs.map((d) => ({ id: d.id, ...d.data(), idStatus: profiles.get(d.id)?.idStatus || "", matricule: d.data().matricule || given.get(d.id) || "", photoUrl: profiles.get(d.id)?.photoUrl || "", phone: profiles.get(d.id)?.phone || "", profileComplete: Boolean(profiles.get(d.id)?.complete) }));
     return NextResponse.json({ staff });
   } catch (error) {
     return fail(error);
@@ -108,6 +125,7 @@ export async function POST(request: Request) {
       createdBy: dg.email,
     });
 
+    const matricule = await ensureStaffMatricule(user.uid);
     const inviteLink = linked ? "" : await auth.generatePasswordResetLink(cleanEmail, { url: `${SITE_URL}/admin` });
     const where = dept ? ` — ${departmentLabel(dept)}` : "";
 
@@ -139,7 +157,7 @@ export async function POST(request: Request) {
       target: { type: "staff", id: user.uid, label: cleanName },
     });
 
-    return NextResponse.json({ status: "success", uid: user.uid, linked, emailSent, inviteLink: !linked && !emailSent ? inviteLink : undefined });
+    return NextResponse.json({ status: "success", uid: user.uid, matricule, linked, emailSent, inviteLink: !linked && !emailSent ? inviteLink : undefined });
   } catch (error) {
     return fail(error);
   }
