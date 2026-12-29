@@ -104,6 +104,8 @@ export default function AdminPage() {
   // Who is signed in: the DG (site owner) or a member of the team (director, agent, audit firm).
   const [staff, setStaff] = useState<{ role: StaffRole; department: string | null; name: string; jobTitle: string; photoUrl: string; profileComplete: boolean; permissions: string[] } | null>(null);
   const isDG = staff?.role === "dg";
+  // Bumped by the "Actualiser" buttons: the tab in front is rebuilt, so every list it shows is loaded again.
+  const [refreshKey, setRefreshKey] = useState(0);
   const [checking, setChecking] = useState(true);
   const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
   const [tab, setTabState] = useState<Tab>("students");
@@ -1982,8 +1984,9 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
       sections={workspaceSections}
       onSelect={(id) => setTab(id as Tab)}
       onLogout={handleAdminLogout}
+      onRefresh={() => { refreshTab(tab); setRefreshKey((k) => k + 1); }}
     >
-    <main className={isDG ? "px-4 sm:px-6 md:px-10 pt-36 md:pt-36 pb-10 min-h-screen bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]" : "px-4 sm:px-6 lg:px-8 pt-6 pb-10 bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]"}>
+    <main key={refreshKey} className={isDG ? "px-4 sm:px-6 md:px-10 pt-36 md:pt-36 pb-10 min-h-screen bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]" : "px-4 sm:px-6 lg:px-8 pt-6 pb-10 bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]"}>
       <div className="max-w-7xl mx-auto">
         {isDG && (<>
         <div className="flex items-center justify-between gap-3 mb-6 flex-wrap bg-surface border border-line rounded-2xl px-4 py-3">
@@ -1996,7 +1999,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             )}
             {isDG && <NotificationBell scope="admin" />}
             <button
-              onClick={() => refreshTab(tab)}
+              onClick={() => { refreshTab(tab); setRefreshKey((k) => k + 1); }}
               className="flex items-center gap-2 min-h-[44px] text-sm font-semibold text-ink-soft hover:text-ink border border-line hover:border-red-600/50 px-3 sm:px-4 rounded-xl transition-all duration-200 bg-surface whitespace-nowrap"
             >
               <RefreshCw size={15} /> Actualiser

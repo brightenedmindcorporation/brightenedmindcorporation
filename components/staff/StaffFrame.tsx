@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Banknote, BarChart3, CalendarCheck, CalendarDays, ClipboardCheck, Clock, UsersRound, FileSignature, FileText, GraduationCap, History, IdCard, LayoutDashboard, Lock, LogOut, UserRound, Wallet, type LucideIcon } from "lucide-react";
+import { RefreshCw, Banknote, BarChart3, CalendarCheck, CalendarDays, ClipboardCheck, Clock, UsersRound, FileSignature, FileText, GraduationCap, History, IdCard, LayoutDashboard, Lock, LogOut, UserRound, Wallet, type LucideIcon } from "lucide-react";
 import { ROLE_LABELS, type StaffRole } from "@/lib/roles";
 import { workspaceTheme } from "@/components/staff/theme";
 
@@ -55,6 +55,7 @@ export default function StaffFrame({
   sections,
   onSelect,
   onLogout,
+  onRefresh,
   children,
 }: {
   enabled: boolean;
@@ -68,6 +69,8 @@ export default function StaffFrame({
   sections: WorkspaceSection[];
   onSelect: (id: string) => void;
   onLogout: () => void;
+  /** Reloads the data of the section in front. */
+  onRefresh?: () => void;
   children: ReactNode;
 }) {
   if (!enabled) return <>{children}</>;
@@ -155,6 +158,11 @@ export default function StaffFrame({
               <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 rounded-full px-2.5 py-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Session sécurisée
               </span>
+              {onRefresh && (
+                <button onClick={onRefresh} title="Actualiser" aria-label="Actualiser cet onglet" className="inline-flex items-center gap-2 min-h-[44px] px-3 sm:px-4 rounded-xl border border-line text-sm font-semibold text-ink-soft hover:text-ink">
+                  <RefreshCw size={16} /> <span className="hidden sm:inline">Actualiser</span>
+                </button>
+              )}
               <button onClick={onLogout} aria-label="Déconnexion" className="lg:hidden w-11 h-11 rounded-xl border border-line text-ink-soft hover:text-ink flex items-center justify-center">
                 <LogOut size={18} />
               </button>
