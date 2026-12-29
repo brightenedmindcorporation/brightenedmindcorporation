@@ -2323,7 +2323,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
                     {s.kind === "enrollment" && s.paidUntil && (
                       <p className="text-sm text-ink-soft">
                         Mensualité : prochaine échéance le <b className={s.paidUntil < new Date().toISOString().slice(0, 10) ? "text-red-600 dark:text-red-400" : "text-ink"}>{s.paidUntil}</b>
-                        {s.suspendedFor === "payment" ? " · suspendu pour impayé" : s.paidUntil < new Date().toISOString().slice(0, 10) ? " · en retard" : ""}
+                        {Number(s.cyclePaid) > 0 ? ` · acompte en cours : ${s.cyclePaid} $ déjà payés sur la mensualité` : ""}{s.suspendedFor === "payment" ? " · suspendu pour impayé" : s.paidUntil < new Date().toISOString().slice(0, 10) ? " · en retard" : ""}
                         <button onClick={() => setTab("payments")} className="ml-2 min-h-[40px] font-semibold text-red-700 dark:text-red-300 underline">Voir les mensualités</button>
                       </p>
                     )}

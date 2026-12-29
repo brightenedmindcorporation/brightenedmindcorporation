@@ -5,7 +5,9 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
 import { sendWithText } from "@/lib/mailText";
 import { clampMonths, prettyIso } from "@/lib/academy/billing";
-import { getFees, monthsPaidPatch, notifyReinstated } from "@/lib/academy/billingServer";
+import { getFees, installmentPatch, monthsPaidPatch, notifyReinstated } from "@/lib/academy/billingServer";
+import { feeFor } from "@/lib/academy/billing";
+import { hasPending } from "@/lib/academy/installments";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -128,7 +130,14 @@ export async function confirmPayment(
   const outcome = await adminDb.runTransaction(async (tx) => {
     const enrollment = await tx.get(enrollmentRef);
     const current = enrollment.exists ? (enrollment.data() as Record<string, any>) : undefined;
-    const result = monthsPaidPatch(current, { months, fees, paymentRef: reference, method: "online", now });
+    // A month already paid in part is finished first (the access follows the money); otherwise whole months, as always.
+    const pendingPart = hasPending({ cycleStart: current?.cycleStart, cyclePaid: Number(current?.cyclePaid) || undefined });
+    const result = pendingPart
+      ? (() => {
+          const r = installmentPatch(current, { amountUsd: months * feeFor(current?.studyDays, fees), fees, paymentRef: reference, method: "online", now });
+          return { patch: r.patch, before: r.before.paidUntil, after: r.after.paidUntil as string, months, reinstated: r.reinstated, stillBlocked: r.stillBlocked };
+        })()
+      : monthsPaidPatch(current, { months, fees, paymentRef: reference, method: "online", now });
     tx.update(paymentRef, {
       status: "paid",
       transactionId: payload.transactionId ?? null,

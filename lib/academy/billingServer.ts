@@ -7,7 +7,8 @@ import { mailFrom } from "@/lib/mailFrom";
 import { sendWithText } from "@/lib/mailText";
 import { greeting } from "@/lib/salutation";
 import { findProgramByCode } from "@/content/curriculum";
-import { DEFAULT_FEES, addDays, addMonths, billingOf, cleanFees, clampMonths, daysBetween, newPaidUntil, prettyIso, todayIso, type Billing, type Fees } from "@/lib/academy/billing";
+import { DEFAULT_FEES, addDays, addMonths, billingOf, cleanFees, clampMonths, daysBetween, feeFor, newPaidUntil, prettyIso, todayIso, type Billing, type Fees } from "@/lib/academy/billing";
+import { applyInstallment, type CycleState } from "@/lib/academy/installments";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.com";
 
@@ -64,6 +65,68 @@ export function monthsPaidPatch(
       : {}),
   };
   return { patch, before, after, months, reinstated, stillBlocked };
+}
+
+/** What is stored about the month in progress. */
+const stateOf = (e: Record<string, any> | undefined): CycleState => ({
+  paidUntil: typeof e?.paidUntil === "string" ? e.paidUntil : undefined,
+  cycleStart: typeof e?.cycleStart === "string" ? e.cycleStart : undefined,
+  cyclePaid: Number(e?.cyclePaid) > 0 ? Number(e?.cyclePaid) : undefined,
+});
+
+/**
+ * Fields to write on an enrolment when `amountUsd` dollars have been paid, in part or in whole: the access follows the
+ * money (see lib/academy/installments.ts). Reinstatement after a suspension for non-payment works as for whole months.
+ */
+export function installmentPatch(
+  enrollment: Record<string, any> | undefined,
+  opts: { amountUsd: number; fees: Fees; paymentRef: string; method?: string; now?: Date; by?: string; from?: string }
+) {
+  const now = opts.now ?? new Date();
+  const today = now.toISOString().slice(0, 10);
+  const fee = feeFor(enrollment?.studyDays, opts.fees);
+  const before = stateOf(enrollment);
+  const res = applyInstallment(before, opts.amountUsd, fee, today, opts.fees.graceDays, opts.from);
+  const stillBlocked = billingOf({ paidUntil: res.paidUntil, studyDays: enrollment?.studyDays }, opts.fees, today).state === "blocked";
+  const reinstated = enrollment?.status === "Suspended" && enrollment?.suspendedFor === "payment" && !stillBlocked;
+  const open = res.cyclePaid > 0;
+  const patch: Record<string, any> = {
+    paid: true,
+    paidAt: now.toISOString(),
+    paymentRef: opts.paymentRef,
+    paidUntil: res.paidUntil,
+    cycleStart: open ? res.cycleStart : FieldValue.delete(),
+    cyclePaid: open ? res.cyclePaid : FieldValue.delete(),
+    ...(res.completed > 0 ? { monthsPaid: FieldValue.increment(res.completed) } : {}),
+    billingReminder: FieldValue.delete(),
+    ...(opts.method ? { paidMethod: opts.method } : {}),
+    ...(reinstated
+      ? {
+          status: "Approved",
+          statusReason: FieldValue.delete(),
+          suspendedAt: FieldValue.delete(),
+          suspendedFor: FieldValue.delete(),
+          history: FieldValue.arrayUnion({ at: now.toISOString(), by: opts.by || "paiement", action: "reactivated", reason: "Mensualité payée" }),
+        }
+      : {}),
+  };
+  const after: CycleState = { paidUntil: res.paidUntil, cycleStart: open ? res.cycleStart : undefined, cyclePaid: open ? res.cyclePaid : undefined };
+  return { patch, before, after, fee, completed: res.completed, balance: res.balance, reinstated, stillBlocked };
+}
+
+/** Takes back a part payment, only if nothing else has moved the enrolment since (same guard as for whole months). */
+export async function revertInstallment(enrollmentId: string, before: CycleState, after: CycleState, completed = 0): Promise<boolean> {
+  const ref = getAdminDb().collection("enrollments").doc(enrollmentId);
+  const snap = await ref.get();
+  const d = snap.data();
+  if (!snap.exists || d?.paidUntil !== after.paidUntil || (Number(d?.cyclePaid) || 0) !== (after.cyclePaid || 0) || (d?.cycleStart || "") !== (after.cycleStart || "")) return false;
+  await ref.update({
+    paidUntil: before.paidUntil || FieldValue.delete(),
+    cycleStart: before.cycleStart || FieldValue.delete(),
+    cyclePaid: before.cyclePaid || FieldValue.delete(),
+    ...(completed > 0 ? { monthsPaid: FieldValue.increment(-completed) } : {}),
+  });
+  return true;
 }
 
 /** Tells the student their access is back (best effort). */
@@ -139,25 +202,27 @@ interface Message {
 function reminderMessage(state: "soon" | "late" | "blocked", data: Record<string, any>, billing: Billing): Message {
   const label = programLabel(data.langCode);
   const due = prettyIso(billing.paidUntil);
+  // A month already paid in part: the student is asked for what is left, not for the whole fee.
+  const amount = billing.balance && billing.balance > 0 ? `il reste ${billing.balance} $ à payer sur ${billing.fee} $` : `${billing.fee} $`;
   if (state === "soon") {
     const when = billing.daysLeft === 0 ? "aujourd'hui" : billing.daysLeft === 1 ? "demain" : `dans ${billing.daysLeft} jours (${due})`;
     return {
       subject: "Votre mensualité arrive à échéance",
       title: "Mensualité à payer bientôt",
-      body: `Votre mensualité de la formation ${label} (${billing.fee} $) est à payer ${when}. Réglez-la en ligne ou au bureau pour continuer sans interruption.`,
+      body: `Votre mensualité de la formation ${label} (${amount}) est à payer ${when}. Réglez-la en ligne ou au bureau pour continuer sans interruption.`,
     };
   }
   if (state === "late") {
     return {
       subject: "Mensualité en retard",
       title: "Mensualité en retard",
-      body: `Votre mensualité de la formation ${label} (${billing.fee} $) était due le ${due}. Sans paiement, votre accès sera suspendu le ${prettyIso(billing.blockOn)}.`,
+      body: `Votre mensualité de la formation ${label} (${amount}) était due le ${due}. Sans paiement, votre accès sera suspendu le ${prettyIso(billing.blockOn)}.`,
     };
   }
   return {
     subject: "Votre accès est suspendu",
     title: "Accès suspendu : mensualité non payée",
-    body: `Votre accès à la formation ${label} est suspendu faute de paiement. Payez votre mensualité (${billing.fee} $) : il est rétabli dès que le paiement est reçu.`,
+    body: `Votre accès à la formation ${label} est suspendu faute de paiement. Payez votre mensualité (${amount}) : il est rétabli dès que le paiement est reçu.`,
   };
 }
 

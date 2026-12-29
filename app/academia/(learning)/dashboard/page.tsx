@@ -459,7 +459,7 @@ export default function Dashboard() {
 
         {/* Mensualité : à payer bientôt, en retard ou impayée (un rappel clair, jamais une surprise) */}
         {(student?.enrollments ?? [])
-          .filter((e) => e.billing && ["soon", "late", "blocked"].includes(e.billing.state) && (e.status === "Approved" || e.suspendedFor === "payment"))
+          .filter((e) => e.billing && (["soon", "late", "blocked"].includes(e.billing.state) || (e.billing.balance ?? 0) > 0) && (e.status === "Approved" || e.suspendedFor === "payment"))
           .map((e) => {
             const label = findProgramByCode(e.langCode)?.label ?? getOtherProgramLabel(e.langCode) ?? e.langCode;
             const b = e.billing!;
@@ -471,7 +471,7 @@ export default function Dashboard() {
               >
                 <div className="min-w-0">
                   <p className={`text-sm font-bold ${urgent ? "text-red-600 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>
-                    {b.state === "blocked" ? `${label} : accès suspendu, mensualité impayée` : b.state === "late" ? `${label} : mensualité en retard` : `${label} : mensualité à payer bientôt`}
+                    {b.state === "blocked" ? `${label} : accès suspendu, mensualité impayée` : b.state === "late" ? `${label} : mensualité en retard` : b.state === "soon" ? `${label} : mensualité à payer bientôt` : `${label} : il vous reste ${b.balance} $ à payer pour compléter la mensualité`}
                   </p>
                   <p className="text-sm text-ink-soft mt-0.5">{billingText(b)} · {b.fee} $ par mois</p>
                 </div>

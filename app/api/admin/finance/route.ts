@@ -3,7 +3,9 @@ import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { ACCOUNTS, categoriesFor, isMonthlyCategory, type Account, type Currency, type EntryType, type JournalLine, type PaymentDetails } from "@/lib/finance";
 import { clampMonths } from "@/lib/academy/billing";
-import { getFees, monthsPaidPatch, notifyReinstated, revertMonths } from "@/lib/academy/billingServer";
+import { getFees, installmentPatch, monthsPaidPatch, notifyReinstated, revertInstallment, revertMonths } from "@/lib/academy/billingServer";
+import { feeFor } from "@/lib/academy/billing";
+import { hasPending, installmentError } from "@/lib/academy/installments";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { assertDepartment, canSee, getStaffCaller, type StaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
@@ -222,6 +224,7 @@ export async function POST(request: Request) {
     // date moves forward by the months paid (it is never approved by it). Other fees only mark it as paid.
     let enrollmentMarked = false;
     let tuition: { months: number; before?: string; after: string; reinstated: boolean; stillBlocked: boolean; cycleStart?: string } | null = null;
+    let installment: { amountUsd: number; completed: number; balance: number; before: any; after: any; paidUntil: string; reinstated: boolean; stillBlocked: boolean } | null = null;
     // Optional: the day the months are counted from (the course start), when the student pays later than they started.
     const cycleRaw = text(body.cycleStart, 10);
     const cycleStart = /^\d{4}-\d{2}-\d{2}$/.test(cycleRaw) && !isNaN(new Date(`${cycleRaw}T12:00:00`).getTime()) ? cycleRaw : undefined;
@@ -229,7 +232,22 @@ export async function POST(request: Request) {
       const enrollmentRef = db.collection("enrollments").doc(`${studentUid}_${langCode}`);
       const snap = await enrollmentRef.get();
       if (snap.exists) {
-        if (isMonthlyCategory(entry.category)) {
+        const enrollmentData = snap.data() as Record<string, any>;
+        const pendingNow = hasPending({ cycleStart: enrollmentData.cycleStart, cyclePaid: Number(enrollmentData.cyclePaid) || undefined });
+        if (isMonthlyCategory(entry.category) && (body.partial === true || pendingNow)) {
+          // Part payment (acompte), or a payment made while a month is being paid in several times: the access follows the money.
+          const fees = await getFees();
+          const fee = feeFor(enrollmentData.studyDays, fees);
+          const rate = (await getApprovalSettings()).cdfPerUsd;
+          const raw = body.partial === true ? (entry.currency === "CDF" ? entry.amount / rate : entry.amount) : clampMonths(body.months) * fee;
+          const amountUsd = Math.round(raw * 100) / 100;
+          const problem = installmentError(amountUsd, { cycleStart: enrollmentData.cycleStart, cyclePaid: Number(enrollmentData.cyclePaid) || undefined }, fee);
+          if (problem) throw new HttpError(problem);
+          const r = installmentPatch(enrollmentData, { amountUsd, fees, paymentRef: ref.id, method: entry.account, by: admin, from: cycleStart });
+          await enrollmentRef.set(r.patch, { merge: true });
+          installment = { amountUsd, completed: r.completed, balance: r.balance, before: r.before, after: r.after, paidUntil: r.after.paidUntil as string, reinstated: r.reinstated, stillBlocked: r.stillBlocked };
+          if (r.reinstated) await notifyReinstated(studentUid, langCode, r.after.paidUntil as string);
+        } else if (isMonthlyCategory(entry.category)) {
           const result = monthsPaidPatch(snap.data(), { months: clampMonths(body.months), fees: await getFees(), paymentRef: ref.id, method: entry.account, by: admin, from: cycleStart });
           await enrollmentRef.set(result.patch, { merge: true });
           tuition = { months: result.months, before: result.before, after: result.after, reinstated: result.reinstated, stillBlocked: result.stillBlocked, cycleStart };
@@ -242,10 +260,11 @@ export async function POST(request: Request) {
     }
 
     const monthsInfo = tuition ? { months: tuition.months, paidUntilBefore: tuition.before ?? null, paidUntilAfter: tuition.after, ...(tuition.cycleStart ? { cycleStart: tuition.cycleStart } : {}) } : {};
-    const description = entry.description || (tuition ? `${tuition.months} mois payé${tuition.months > 1 ? "s" : ""}` : "");
+    const installmentInfo = installment ? { installment: { amountUsd: installment.amountUsd, completed: installment.completed, balance: installment.balance, before: JSON.parse(JSON.stringify(installment.before)), after: JSON.parse(JSON.stringify(installment.after)) } } : {};
+    const description = entry.description || (installment ? (installment.balance > 0 ? `Acompte de ${installment.amountUsd} $ · il reste ${installment.balance} $ à payer` : `Mensualité complétée (${installment.amountUsd} $)`) : tuition ? `${tuition.months} mois payé${tuition.months > 1 ? "s" : ""}` : "");
     // An expense or withdrawal at or above the threshold, recorded by anyone but the DG, waits for the DG's approval.
     const pending = !can(caller.role, "expense.approve") && needsApproval(await getApprovalSettings(), entry);
-    const doc = { ...entry, description, ...link, ...monthsInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin, createdByUid: caller.uid, createdByName: caller.name, department, ...(pending ? { approval: "pending" } : {}) };
+    const doc = { ...entry, description, ...link, ...monthsInfo, ...installmentInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin, createdByUid: caller.uid, createdByName: caller.name, department, ...(pending ? { approval: "pending" } : {}) };
     await ref.set(doc);
     if (pending) {
       try {
@@ -264,7 +283,7 @@ export async function POST(request: Request) {
     });
 
     const line = ledgerLine(ref.id, doc);
-    return NextResponse.json({ line, enrollmentMarked, paidUntil: tuition?.after ?? null, reinstated: tuition?.reinstated ?? false, stillBlocked: tuition?.stillBlocked ?? false });
+    return NextResponse.json({ line, enrollmentMarked, paidUntil: tuition?.after ?? installment?.paidUntil ?? null, reinstated: tuition?.reinstated ?? installment?.reinstated ?? false, stillBlocked: tuition?.stillBlocked ?? installment?.stillBlocked ?? false, installment: installment ? { balance: installment.balance, completed: installment.completed, amountUsd: installment.amountUsd } : null });
   } catch (error) {
     return fail(error);
   }
@@ -319,7 +338,20 @@ export async function PATCH(request: Request) {
 
     // A cancelled tuition payment takes its months back; a restored one gives them again.
     const enrollmentId = current.studentUid && current.langCode ? `${current.studentUid}_${current.langCode}` : "";
-    if (enrollmentId && current.months) {
+    if (enrollmentId && current.installment) {
+      if (body.action === "void" && !current.voided) {
+        await revertInstallment(enrollmentId, current.installment.before || {}, current.installment.after || {}, current.installment.completed || 0);
+      } else if (body.action === "restore" && current.voided) {
+        const enrollmentRef = getAdminDb().collection("enrollments").doc(enrollmentId);
+        const enrollment = await enrollmentRef.get();
+        if (enrollment.exists) {
+          const r = installmentPatch(enrollment.data(), { amountUsd: current.installment.amountUsd, fees: await getFees(), paymentRef: id, method: current.account });
+          await enrollmentRef.set(r.patch, { merge: true });
+          patch.installment = { amountUsd: current.installment.amountUsd, completed: r.completed, balance: r.balance, before: JSON.parse(JSON.stringify(r.before)), after: JSON.parse(JSON.stringify(r.after)) };
+          if (r.reinstated) await notifyReinstated(current.studentUid, current.langCode, r.after.paidUntil as string);
+        }
+      }
+    } else if (enrollmentId && current.months) {
       if (body.action === "void" && !current.voided) {
         await revertMonths(enrollmentId, current.paidUntilBefore, current.paidUntilAfter, current.months);
       } else if (body.action === "restore" && current.voided) {
@@ -380,6 +412,7 @@ export async function DELETE(request: Request) {
       if (!entry.exists) throw new HttpError("Opération introuvable.", 404);
       const d = entry.data() as any;
       assertCanAmend(caller, d.department || "academia");
+      if (!d.voided && d.installment && d.studentUid && d.langCode) await revertInstallment(`${d.studentUid}_${d.langCode}`, d.installment.before || {}, d.installment.after || {}, d.installment.completed || 0);
       if (!d.voided && d.months && d.studentUid && d.langCode) await revertMonths(`${d.studentUid}_${d.langCode}`, d.paidUntilBefore, d.paidUntilAfter, d.months);
       await ref.delete();
       await logTrail(caller, { action: "money.delete", summary: `A supprimé l'opération ${d.receiptNo || entryId} (${moneyText(d)})`, department: d.department || "academia", target: { type: "ledger", id: entryId, label: d.receiptNo || d.category }, amount: { value: Number(d.amount) || 0, currency: d.currency || "USD" }, details: { snapshot: { type: d.type, account: d.account, category: d.category, party: d.party, date: d.date, voided: Boolean(d.voided) } } });

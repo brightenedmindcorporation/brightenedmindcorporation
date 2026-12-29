@@ -98,6 +98,15 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] Attestation de travail : numérotée ATT-AAAA-NNNN, uniquement pour un engagement signé ou terminé, tracée ; elle ne montre jamais le salaire.
 - [ ] La création des comptes reste à l'administration.
 
+**Paiement par acomptes (mensualité des étudiants)**
+- [ ] Finances > Paiement reçu > étudiant > « Paiement partiel (acompte) » : 20 $ sur 50 $ donnent un accès proportionnel (environ 12 jours), le journal écrit « Acompte de 20 $ · il reste 30 $ à payer ».
+- [ ] Le minimum accepté est 10 % de la mensualité (5 $ pour 50 $), sauf pour finir exactement le reste.
+- [ ] « Payer le reste (30 $) » finit la mensualité : la nouvelle échéance est la date mensuelle normale.
+- [ ] Un paiement plus grand que le reste finit le mois et entame le suivant.
+- [ ] Sur son tableau de bord, l'étudiant voit « il vous reste 30 $ à payer pour compléter la mensualité » ; les rappels demandent le reste, pas la mensualité entière.
+- [ ] Annuler un acompte remet l'étudiant exactement dans son état d'avant ; le rétablir le ré-applique.
+- [ ] Un paiement en mois entiers (comme avant) donne exactement les mêmes dates qu'avant.
+
 **Présences et pointage**
 - [ ] Sur l'accueil de chaque agent, la carte « Ma présence aujourd'hui » : « J'arrive » (au bureau ou à distance) puis « Je pars » ; l'heure est celle du serveur ; un deuxième pointage est refusé.
 - [ ] Horaires par défaut 8 h – 17 h avec 1 h de repos (8 h de travail), lundi à vendredi ; un retard compte dès 8 h 01 (tolérance réglable).

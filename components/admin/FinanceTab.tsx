@@ -155,6 +155,8 @@ interface FormState {
   months: number;
   /** Tuition payments: day the months are counted from (course start); empty = automatic. */
   cycleStart: string;
+  /** Tuition payment made in part (acompte): the amount typed is what the student pays now. */
+  partial: boolean;
   /** Mobile money / bank details. */
   operator: string;
   phone: string;
@@ -228,6 +230,7 @@ function EntryModal({
     student: initial.student ?? null,
     months: 1,
     cycleStart: "",
+    partial: false,
     operator: editing?.details?.operator ?? "",
     phone: editing?.details?.phone ?? "",
     reference: editing?.details?.reference ?? "",
@@ -244,9 +247,9 @@ function EntryModal({
   const tuition = form.type === "income" && !editing && form.student !== null && isMonthlyCategory(form.category);
   const monthlyFee = form.student ? feeFor(form.student.studyDays, fees) : 0;
   useEffect(() => {
-    if (!tuition || amountTouched) return;
+    if (!tuition || amountTouched || form.partial) return;
     setForm((f) => ({ ...f, amount: String(monthlyFee * f.months), currency: "USD" }));
-  }, [tuition, amountTouched, monthlyFee, form.months]);
+  }, [tuition, amountTouched, monthlyFee, form.months, form.partial]);
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -279,7 +282,7 @@ function EntryModal({
         description: form.description,
         party: form.party,
         ...(form.student ? { studentUid: form.student.uid, langCode: form.student.langCode, matricule: form.student.matricule } : {}),
-        ...(tuition ? { months: form.months, ...(form.cycleStart ? { cycleStart: form.cycleStart } : {}) } : {}),
+        ...(tuition ? { months: form.months, ...(form.partial ? { partial: true } : {}), ...(form.cycleStart ? { cycleStart: form.cycleStart } : {}) } : {}),
         // Only the details of the chosen account are kept by the server (none for cash).
         details: { operator: form.operator, phone: form.phone, reference: form.reference, bankName: form.bankName, accountRef: form.accountRef },
       };
@@ -288,7 +291,9 @@ function EntryModal({
         : await api("/api/admin/finance", { method: "POST", body: JSON.stringify(payload) });
       onSaved(
         result.line,
-        result.paidUntil
+        result.installment
+          ? `${result.installment.balance > 0 ? `Acompte de ${result.installment.amountUsd} $ enregistré : il reste ${result.installment.balance} $ à payer pour finir la mensualité. ` : "Mensualité complétée. "}Accès de l'étudiant jusqu'au ${prettyIso(result.paidUntil)}${result.reinstated ? " · son accès est rétabli" : ""}.`
+          : result.paidUntil
           ? `Prochaine échéance de l'étudiant : ${prettyIso(result.paidUntil)}${result.reinstated ? " · son accès est rétabli" : ""}.${result.stillBlocked ? " Attention : cette échéance est déjà dépassée de plus que le délai de grâce, l'accès reste fermé. Choisissez une date de début plus récente." : ""}`
           : result.enrollmentMarked
             ? "L'inscription de l'étudiant est marquée comme payée."
@@ -363,6 +368,22 @@ function EntryModal({
           </div>
 
           {tuition && form.student && (
+            <Field
+              label="Type de paiement"
+              hint={(() => {
+                const paid = Number((form.student as any).cyclePaid) || 0;
+                const owed = paid > 0 ? Math.max(0, Math.round((monthlyFee - paid) * 100) / 100) : 0;
+                const typed = Number(form.amount.replace(",", ".")) || 0;
+                const days = form.partial && typed > 0 && typed < monthlyFee ? Math.round((typed / monthlyFee) * 30) : 0;
+                return `${owed > 0 ? `Cet étudiant a déjà payé ${paid} $ sur ${monthlyFee} $ : il reste ${owed} $ à payer pour finir sa mensualité. ` : ""}${form.partial ? `Le paiement partiel (acompte) donne un accès proportionnel${days ? ` : environ ${days} jours pour ${typed} $` : ""}, et le reste à payer est suivi automatiquement. Minimum : 10 % de la mensualité.` : "Une ou plusieurs mensualités entières."}`;
+              })()}
+            >
+              <Segmented value={form.partial ? "partial" : "full"} options={[{ id: "full", label: "Mensualité complète" }, { id: "partial", label: "Paiement partiel (acompte)" }]} onChange={(v) => { set("partial", v === "partial"); if (v === "partial") { setAmountTouched(true); set("amount", ""); } else setAmountTouched(false); }} />
+              {Number((form.student as any).cyclePaid) > 0 && <button type="button" onClick={() => { setAmountTouched(true); setForm((f) => ({ ...f, partial: true, currency: "USD", amount: String(Math.max(0, Math.round((monthlyFee - Number((f.student as any).cyclePaid)) * 100) / 100)) })); }} className="mt-2 text-sm font-bold text-red-500 hover:text-red-400">Payer le reste ({Math.max(0, Math.round((monthlyFee - Number((form.student as any).cyclePaid)) * 100) / 100)} $)</button>}
+            </Field>
+          )}
+
+          {tuition && form.student && !form.partial && (
             <Field
               label="Nombre de mois payés"
               hint={`${PLAN_LABEL[planOf(form.student.studyDays)]} : ${monthlyFee} $ par mois. Nouvelle échéance : ${prettyIso(form.cycleStart ? addMonths(form.cycleStart, form.months) : newPaidUntil(form.student.paidUntil, form.months, todayIso(), fees.graceDays))}${form.student.paidUntil ? ` (actuelle : ${prettyIso(form.student.paidUntil)})` : ""}.`}

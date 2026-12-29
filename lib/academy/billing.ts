@@ -84,24 +84,36 @@ export interface Billing {
   daysLate?: number;
   /** First day the access is suspended if nothing is paid. */
   blockOn?: string;
+  /** Part payment in progress: dollars still to pay to finish the month (0 or absent when none). */
+  balance?: number;
+  /** Dollars already paid towards that month. */
+  partPaid?: number;
 }
 
-export function billingOf(enrollment: { paidUntil?: string; studyDays?: number }, fees: Fees, today: string): Billing {
+export function billingOf(enrollment: { paidUntil?: string; studyDays?: number; cyclePaid?: number; cycleStart?: string }, fees: Fees, today: string): Billing {
   const plan = planOf(enrollment.studyDays);
   const fee = feeFor(enrollment.studyDays, fees);
   const paidUntil = typeof enrollment.paidUntil === "string" && /^\d{4}-\d{2}-\d{2}$/.test(enrollment.paidUntil) ? enrollment.paidUntil : undefined;
   if (!paidUntil) return { state: "untracked", plan, fee };
+  const partPaid = Number(enrollment.cyclePaid) > 0 && enrollment.cycleStart ? Number(enrollment.cyclePaid) : 0;
+  const balance = partPaid > 0 ? Math.max(0, Math.round((fee - partPaid) * 100) / 100) : 0;
+  const extra = partPaid > 0 ? { balance, partPaid } : {};
 
   const left = daysBetween(today, paidUntil);
   const blockOn = addDays(paidUntil, fees.graceDays + 1);
-  if (left > fees.remindDays) return { state: "ok", plan, fee, paidUntil, daysLeft: left, blockOn };
-  if (left >= 0) return { state: "soon", plan, fee, paidUntil, daysLeft: left, blockOn };
+  if (left > fees.remindDays) return { state: "ok", plan, fee, paidUntil, daysLeft: left, blockOn, ...extra };
+  if (left >= 0) return { state: "soon", plan, fee, paidUntil, daysLeft: left, blockOn, ...extra };
   const late = -left;
-  return { state: late > fees.graceDays ? "blocked" : "late", plan, fee, paidUntil, daysLate: late, blockOn };
+  return { state: late > fees.graceDays ? "blocked" : "late", plan, fee, paidUntil, daysLate: late, blockOn, ...extra };
 }
 
 /** One-line status for the student or the administration. */
 export function billingText(b: Billing): string {
+  const rest = b.balance && b.balance > 0 ? ` · payé ${b.partPaid} $ sur ${b.fee} $ : il reste ${b.balance} $ à payer pour finir la mensualité` : "";
+  return billingBase(b) + rest;
+}
+
+function billingBase(b: Billing): string {
   if (b.state === "untracked") return "Pas de suivi mensuel";
   if (b.state === "ok") return `À jour · prochaine échéance le ${prettyIso(b.paidUntil)}`;
   if (b.state === "soon") return b.daysLeft === 0 ? "Mensualité à payer aujourd'hui" : `Mensualité à payer dans ${b.daysLeft} jour${(b.daysLeft ?? 0) > 1 ? "s" : ""} (${prettyIso(b.paidUntil)})`;
