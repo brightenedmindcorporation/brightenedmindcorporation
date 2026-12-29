@@ -105,6 +105,7 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] « Avenant de salaire » (Engagements, engagement signé) : nouveau salaire à partir d'un mois ; les fiches d'avant gardent l'ancien salaire ; l'historique est conservé.
 
 **Paie (fiches de paie)**
+- [ ] Onglet Paie : même avant toute préparation, la liste « Le personnel de BM pour le mois » montre chaque personne (avec ou sans compte) : « Sera payé », « Fiche prête » ou « Non payé » avec la raison (pas d'engagement, engagement non signé, pas de salaire) et un bouton « Renseigner les salaires ».
 - [ ] Onglet Paie (administration et DG seulement) : « Préparer la paie » crée une fiche par engagement signé en cours, avec la rémunération du formulaire ; un nouvel arrivé en cours de mois est payé au prorata des jours.
 - [ ] « Ajuster » : primes, retenues (avance, absence), personnes à charge, mode de paiement ; le net se recalcule en direct ; un net négatif est refusé.
 - [ ] Retenues légales désactivées par défaut. Les activer applique CNSS (5 % salarié, 13 % employeur) et l'IPR ; **faire confirmer ces règles par votre comptable ou le cabinet d'audit avant la première vraie paie**.

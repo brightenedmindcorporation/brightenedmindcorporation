@@ -2900,7 +2900,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
         {tab === "personnel" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <PersonnelTab />}
         {tab === "salaries" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <SalariesTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
         {tab === "engagements" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <EngagementsTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
-        {tab === "payroll" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <PayrollTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
+        {tab === "payroll" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <PayrollTab canManage={isDG || staff.permissions.includes("hr.manage")} onGo={(id) => setTab(id as Tab)} />}
         {tab === "leave" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <LeaveTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
         {tab === "mypay" && staff && staff.role !== "dg" && staff.role !== "auditor" && <MyPay />}
         {tab === "myleave" && staff && staff.role !== "dg" && staff.role !== "auditor" && <MyLeave />}

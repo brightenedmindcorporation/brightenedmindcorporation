@@ -4,7 +4,7 @@ import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
 import { can } from "@/lib/roles";
-import { getPayrollSettings, notifyPaid, postPayrollToLedger, preparePayslips, toPayslip, figures } from "@/lib/payrollServer";
+import { getPayrollSettings, notifyPaid, postPayrollToLedger, preparePayslips, rosterFor, toPayslip, figures } from "@/lib/payrollServer";
 import { monthLabel } from "@/lib/payroll";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,8 @@ async function load(month: string) {
   const [run, slips] = await Promise.all([db.collection("payrollRuns").doc(month).get(), db.collection("payslips").where("month", "==", month).get()]);
   const payslips = slips.docs.map((d) => toPayslip(d.id, d.data())).sort((a, b) => a.name.localeCompare(b.name));
   const r = run.data();
-  return { run: r ? { month, status: r.status as "draft" | "validated" | "paid", preparedBy: r.preparedBy, validatedBy: r.validatedBy || "", paidBy: r.paidBy || "", payDate: r.payDate || "" } : null, payslips };
+  const roster = await rosterFor(month);
+  return { roster, run: r ? { month, status: r.status as "draft" | "validated" | "paid", preparedBy: r.preparedBy, validatedBy: r.validatedBy || "", paidBy: r.paidBy || "", payDate: r.payDate || "" } : null, payslips };
 }
 
 /** The payroll of one month. Salaries are confidential: the administration and the Directeur Général only. */

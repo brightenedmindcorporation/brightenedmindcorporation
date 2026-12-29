@@ -33,10 +33,22 @@ const currentMonth = () => new Date(Date.now() + 2 * 3600_000).toISOString().sli
  * The payroll of the month, the way a company runs it: prepare from the engagement forms, adjust (bonuses, advances),
  * validate (locks the payslips), then record the payment: the salaries go to the money journal and each employee is told.
  */
-export default function PayrollTab({ canManage = true }: { canManage?: boolean }) {
+interface RosterRow {
+  key: string;
+  name: string;
+  jobTitle: string;
+  department: string;
+  hasAccount: boolean;
+  state: "payslip" | "ready" | "missing";
+  reason: string;
+  salary?: { amount: number; currency: PayCurrency };
+}
+
+export default function PayrollTab({ canManage = true, onGo }: { canManage?: boolean; onGo?: (section: string) => void }) {
   const [month, setMonth] = useState(currentMonth());
   const [run, setRun] = useState<Run | null>(null);
   const [slips, setSlips] = useState<Payslip[]>([]);
+  const [roster, setRoster] = useState<RosterRow[]>([]);
   const [settings, setSettings] = useState<PayrollSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -48,6 +60,7 @@ export default function PayrollTab({ canManage = true }: { canManage?: boolean }
   const apply = (r: any) => {
     setRun(r.run);
     setSlips(r.payslips || []);
+    setRoster(r.roster || []);
     if (r.settings) setSettings(r.settings);
   };
   const load = useCallback(async () => {
@@ -127,6 +140,29 @@ export default function PayrollTab({ canManage = true }: { canManage?: boolean }
       )}
 
       {showSettings && settings && <SettingsPanel settings={settings} onSaved={(s) => { setSettings(s); setNotice({ ok: true, text: "Retenues enregistrées. Elles s'appliquent aux fiches non encore validées lors de la validation." }); }} onError={(t) => setNotice({ ok: false, text: t })} />}
+
+      {!loading && roster.length > 0 && (
+        <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-bold text-ink">Le personnel de BM pour {monthLabel(month)}</p>
+              <p className="text-sm text-ink-soft">{roster.filter((r) => r.state !== "missing").length} personne(s) seront payées · <b className={roster.some((r) => r.state === "missing") ? "text-red-500" : ""}>{roster.filter((r) => r.state === "missing").length} sans salaire enregistré, donc non payées</b></p>
+            </div>
+            {onGo && roster.some((r) => r.state === "missing") && <button onClick={() => onGo("salaries")} className="px-4 min-h-[44px] rounded-xl bg-red-700 hover:bg-red-600 text-white text-sm font-bold">Renseigner les salaires</button>}
+          </div>
+          <ul className="grid lg:grid-cols-2 gap-2">
+            {roster.map((r) => (
+              <li key={r.key} className={`rounded-xl border px-3 py-2.5 ${r.state === "missing" ? "border-red-600/30 bg-red-500/5" : "border-line bg-surface-alt"}`}>
+                <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold text-ink">{r.name} <span className="font-normal text-ink-soft">· {r.jobTitle || "poste à préciser"} · {departmentLabel(r.department)}{!r.hasAccount ? " · sans compte" : ""}</span></span>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${r.state === "missing" ? "text-red-500 border-red-600/30" : r.state === "payslip" ? "text-sky-600 border-sky-600/30" : "text-emerald-600 border-emerald-600/30"}`}>{r.state === "missing" ? "Non payé" : r.state === "payslip" ? "Fiche prête" : "Sera payé"}</span>
+                </p>
+                <p className="text-xs text-ink-soft mt-1">{r.reason}{r.salary ? ` · ${fmt(r.salary.amount, r.salary.currency)} par mois` : ""}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {loading ? (
         <div className="p-4 rounded-2xl border border-line bg-surface text-ink-soft">Chargement…</div>

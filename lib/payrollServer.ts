@@ -182,3 +182,55 @@ export async function notifyPaid(month: string, slips: Payslip[]): Promise<numbe
   }
   return sent;
 }
+
+export interface RosterRow {
+  key: string;
+  name: string;
+  jobTitle: string;
+  department: string;
+  hasAccount: boolean;
+  /** payslip = already has a payslip this month; ready = will get one when the payroll is prepared; missing = will NOT be paid until fixed. */
+  state: "payslip" | "ready" | "missing";
+  reason: string;
+  salary?: { amount: number; currency: PayCurrency };
+}
+
+/**
+ * Everybody the company knows, and whether they will be paid for a month. The payroll page always shows this list, so the
+ * administration sees who is on it and who is missing (and why) before anything is prepared.
+ */
+export async function rosterFor(month: string): Promise<RosterRow[]> {
+  const db = getAdminDb();
+  const first = `${month}-01`;
+  const last = `${month}-${String(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()).padStart(2, "0")}`;
+  const [engSnap, staffSnap, slipSnap] = await Promise.all([db.collection("engagements").get(), db.collection("staff").get(), db.collection("payslips").where("month", "==", month).get()]);
+  const engagements = engSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+  const slipOf = new Set(slipSnap.docs.map((d) => d.data().engagementId));
+  const rows: RosterRow[] = [];
+  const covered = new Set<string>();
+  for (const e of engagements) {
+    const who = `${e.lastName} ${e.middleName || ""} ${e.firstName}`.replace(/\s+/g, " ").trim();
+    const base = { key: e.id, name: who, jobTitle: e.jobTitle || "", department: e.department || "", hasAccount: Boolean(e.staffUid) };
+    if (e.staffUid) covered.add(e.staffUid);
+    const ended = e.status === "ended";
+    if (ended && !(e.endedAt && e.endedAt >= first)) continue; // left before this month
+    if (e.startDate && e.startDate > last) continue; // starts after this month
+    if (e.status === "draft") {
+      rows.push({ ...base, state: "missing", reason: "Engagement pas encore signé : enregistrez sa signature (onglet Engagements ou Rémunérations)." });
+      continue;
+    }
+    const inForce = salaryFor({ salaryAmount: e.salaryAmount || "", salaryCurrency: e.salaryCurrency === "CDF" ? "CDF" : "USD", salaryHistory: Array.isArray(e.salaryHistory) ? e.salaryHistory : [] }, month);
+    if (!(inForce.amount > 0)) {
+      rows.push({ ...base, state: "missing", reason: "Aucun salaire de base enregistré : renseignez-le dans Rémunérations." });
+      continue;
+    }
+    rows.push({ ...base, state: slipOf.has(e.id) ? "payslip" : "ready", reason: slipOf.has(e.id) ? "Fiche de paie préparée." : "Sera payé : fiche créée à la préparation de la paie.", salary: inForce });
+  }
+  for (const d of staffSnap.docs) {
+    const s = d.data() as any;
+    if (s.active === false || s.role === "auditor" || covered.has(d.id)) continue;
+    rows.push({ key: `acct-${d.id}`, name: s.name, jobTitle: s.jobTitle || "", department: s.department || "", hasAccount: true, state: "missing", reason: "Aucun formulaire d'engagement : sans salaire enregistré, cette personne n'est pas payée. Renseignez-le dans Rémunérations." });
+  }
+  const rank = { missing: 0, ready: 1, payslip: 2 } as const;
+  return rows.sort((a, b) => rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
+}
