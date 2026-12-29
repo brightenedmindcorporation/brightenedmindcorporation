@@ -269,10 +269,16 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
             {p.photoUrl ? <img src={p.photoUrl} alt="Votre photo" className="w-full h-full object-cover" /> : <Camera size={32} className="text-ink-faint" />}
           </div>
           <div className="space-y-2">
-            <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-red-700 hover:bg-red-600 text-white text-sm font-bold cursor-pointer">
-              <Camera size={17} /> {busy === "/api/staff/profile/photo" ? "Envoi…" : p.photoUrl ? "Changer la photo" : "Prendre ou choisir une photo"}
-              <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => { setToCrop(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-            </label>
+            <div className="flex flex-wrap gap-2">
+              <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-red-700 hover:bg-red-600 text-white text-sm font-bold cursor-pointer">
+                <Camera size={17} /> {busy === "/api/staff/profile/photo" ? "Envoi…" : "Prendre une photo"}
+                <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => { setToCrop(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+              </label>
+              <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-line text-ink text-sm font-bold cursor-pointer hover:border-red-600/50">
+                <Upload size={17} /> Choisir dans la galerie
+                <input type="file" accept="image/*" className="sr-only" onChange={(e) => { setToCrop(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+              </label>
+            </div>
             <p className="text-xs text-ink-faint">Visage de face, fond clair, sans lunettes de soleil. La photo est recadrée automatiquement.</p>
           </div>
         </div>
@@ -316,10 +322,16 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
                 <div className="h-32 rounded-lg bg-surface border border-line flex items-center justify-center overflow-hidden">
                   {img ? <img src={img} alt={`Pièce d'identité, ${side}`} className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-ink-faint">{has ? "Chargement…" : "Aucune image"}</span>}
                 </div>
-                <label className={`mt-2 inline-flex items-center gap-2 px-3 min-h-[44px] rounded-xl border border-line text-sm font-semibold text-ink-soft ${locked ? "opacity-60 pointer-events-none" : "hover:text-ink cursor-pointer"}`}>
-                  <Upload size={16} /> {busy === `/api/staff/profile/id-scan${side}` ? "Envoi…" : has ? "Remplacer" : "Photographier ou choisir"}
-                  <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => upload("/api/staff/profile/id-scan", "file", e.target.files?.[0], { side }, "Pièce d'identité enregistrée.")} />
-                </label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <label className={`inline-flex items-center gap-2 px-3 min-h-[44px] rounded-xl border border-line text-sm font-semibold text-ink-soft ${locked ? "opacity-60 pointer-events-none" : "hover:text-ink cursor-pointer"}`}>
+                    <Camera size={16} /> {busy === `/api/staff/profile/id-scan${side}` ? "Envoi…" : "Photographier"}
+                    <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { upload("/api/staff/profile/id-scan", "file", e.target.files?.[0], { side }, "Pièce d'identité enregistrée."); e.target.value = ""; }} />
+                  </label>
+                  <label className={`inline-flex items-center gap-2 px-3 min-h-[44px] rounded-xl border border-line text-sm font-semibold text-ink-soft ${locked ? "opacity-60 pointer-events-none" : "hover:text-ink cursor-pointer"}`}>
+                    <Upload size={16} /> Galerie
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => { upload("/api/staff/profile/id-scan", "file", e.target.files?.[0], { side }, "Pièce d'identité enregistrée."); e.target.value = ""; }} />
+                  </label>
+                </div>
               </div>
             );
           })}
