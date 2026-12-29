@@ -4,6 +4,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
+import { oversees } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -99,7 +100,7 @@ export async function GET(request: Request) {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
     const caller = await getStaffCaller(bearer(request));
     const uid = new URL(request.url).searchParams.get("uid") || caller.uid;
-    if (uid !== caller.uid && caller.role !== "dg") {
+    if (uid !== caller.uid && !oversees(caller.role)) {
       const target = (await getAdminDb().collection("staff").doc(uid).get()).data();
       if (caller.role === "auditor" || !target || target.department !== caller.department) throw new AuthError("Non autorisé.", 403);
     }

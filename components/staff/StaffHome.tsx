@@ -148,7 +148,7 @@ export default function StaffHome({ role, department, name, title, onGo, preview
         ]
       : [
           { label: "Enregistrer une opération", hint: "Paiement reçu, dépense, retrait", section: "payments", icon: <Receipt size={18} /> },
-          ...(department === "academia" ? [{ label: "Inscrire un étudiant", hint: "Compte, inscription et e-mail", section: "students", icon: <GraduationCap size={18} /> }] : []),
+          ...(role === "general" || department === "academia" ? [{ label: "Inscrire un étudiant", hint: "Compte, inscription et e-mail", section: "students", icon: <GraduationCap size={18} /> }] : []),
           { label: "Enregistrer une facture", hint: "Avec son fichier PDF ou photo", section: "invoices", icon: <FileText size={18} /> },
           { label: "Voir mes rapports", hint: "Jour, semaine, mois", section: "reports", icon: <ShieldCheck size={18} /> },
         ];
@@ -180,7 +180,7 @@ export default function StaffHome({ role, department, name, title, onGo, preview
             <Kpi label="Entrées du mois" tone="in" icon={<Wallet size={18} />} value={<Amount m={data.month.income} />} sub={`${data.month.operations} opération${data.month.operations > 1 ? "s" : ""} ce mois`} />
             {role === "auditor" ? (
               <Kpi label="Factures à contrôler" tone="neutral" icon={<FileText size={18} />} value={data.attention.invoicesUnchecked} sub="Pas encore contrôlées" />
-            ) : department === "academia" ? (
+            ) : role === "general" || department === "academia" ? (
               <Kpi label="Inscriptions du mois" tone="neutral" icon={<Users size={18} />} value={data.month.students} sub="Étudiants enregistrés ce mois" />
             ) : (
               <Kpi label="Actions du mois" tone="neutral" icon={<History size={18} />} value={data.month.actions} sub="Enregistrées dans la traçabilité" />

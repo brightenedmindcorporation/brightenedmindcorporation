@@ -80,7 +80,7 @@ export default function ReportsTab({ role }: { role: StaffRole }) {
     <div className="space-y-5">
       <p className="text-sm text-ink-soft max-w-2xl">
         Un rapport est préparé automatiquement à la fin de chaque jour, de chaque semaine et de chaque mois.
-        {role === "agent" ? " Vous voyez uniquement votre propre travail." : role === "director" ? " Vous voyez votre département." : role === "dg" ? " Vous recevez aussi chaque rapport par e-mail." : ""}
+        {role === "agent" ? " Vous voyez uniquement votre propre travail." : role === "director" ? " Vous voyez votre département." : role === "dg" || role === "general" ? " Vous recevez aussi chaque rapport par e-mail." : ""}
       </p>
 
       <div className="flex flex-wrap items-center gap-2">

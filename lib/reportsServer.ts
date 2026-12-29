@@ -3,7 +3,7 @@ import { Resend } from "resend";
 import { getAdminDb } from "@/lib/firebase-admin";
 import { mailFrom } from "@/lib/mailFrom";
 import { sendWithText } from "@/lib/mailText";
-import { ROLE_LABELS, departmentLabel, type StaffRole } from "@/lib/roles";
+import { ROLE_LABELS, departmentLabel, oversees, type StaffRole } from "@/lib/roles";
 import type { StaffCaller } from "@/lib/staffAuth";
 import type { ActorStats, DeptStats, Money, ReportPeriod, TeamReport } from "@/lib/reports";
 
@@ -189,14 +189,19 @@ export async function saveReport(report: TeamReport, opts: { overwrite?: boolean
   let emailSent = false;
   if (!exists && opts.email !== false && process.env.RESEND_API_KEY) {
     const label = report.period === "day" ? "journalier" : report.period === "week" ? "hebdomadaire" : "mensuel";
-    const { error } = await sendWithText(new Resend(process.env.RESEND_API_KEY), {
-      from: mailFrom("BM Corporation"),
-      to: ADMIN_EMAIL,
-      subject: `Rapport ${label} BM Corporation — ${report.from === report.to ? report.from : `${report.from} → ${report.to}`}`,
-      html: emailHtml(report),
-    });
-    emailSent = !error;
-    if (error) console.error("Team report e-mail failed (non-fatal):", error);
+    // The administration and the active Directeur Général each receive the summary.
+    const generals = (await getAdminDb().collection("staff").where("role", "==", "general").get()).docs.map((d) => d.data()).filter((d) => d.active !== false && d.email).map((d) => String(d.email));
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    for (const to of Array.from(new Set([ADMIN_EMAIL, ...generals]))) {
+      const { error } = await sendWithText(resend, {
+        from: mailFrom("BM Corporation"),
+        to,
+        subject: `Rapport ${label} BM Corporation — ${report.from === report.to ? report.from : `${report.from} → ${report.to}`}`,
+        html: emailHtml(report),
+      });
+      if (!error) emailSent = true;
+      else console.error("Team report e-mail failed (non-fatal):", error);
+    }
   }
   return { created: !exists, emailSent };
 }
@@ -216,7 +221,7 @@ export async function ensureDueReports(): Promise<{ created: string[] }> {
 
 /** What a person may see of a report: the DG and auditors all of it, a director their department, an agent only their own line. */
 export function scopeReport(r: TeamReport, caller: StaffCaller): TeamReport {
-  if (caller.role === "dg" || caller.role === "auditor") return r;
+  if (oversees(caller.role) || caller.role === "auditor") return r;
   if (caller.role === "director") {
     const d = caller.department!;
     return { ...r, departments: r.departments[d] ? { [d]: r.departments[d] } : {}, actors: r.actors.filter((a) => a.department === d), attention: { pendingApprovals: 0, invoicesToJustify: 0, invoicesUnchecked: 0 } };

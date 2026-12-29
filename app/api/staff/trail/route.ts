@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
-import { isDepartment } from "@/lib/roles";
+import { isDepartment, oversees } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     }
 
     let entries = docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-    if ((caller.role === "dg" || caller.role === "auditor") && wantDept && isDepartment(wantDept)) entries = entries.filter((e) => e.department === wantDept);
+    if ((oversees(caller.role) || caller.role === "auditor") && wantDept && isDepartment(wantDept)) entries = entries.filter((e) => e.department === wantDept);
     if (caller.role !== "agent" && wantActor) entries = entries.filter((e) => e.actorUid === wantActor);
     if (since) entries = entries.filter((e) => e.at >= since);
     entries.sort((a, b) => String(b.at).localeCompare(String(a.at)));

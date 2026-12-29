@@ -44,6 +44,7 @@ import StaffFrame from "@/components/staff/StaffFrame";
 import StaffHome from "@/components/staff/StaffHome";
 import ProfileForm from "@/components/staff/ProfileForm";
 import CardsTab from "@/components/admin/CardsTab";
+import EngagementsTab from "@/components/admin/EngagementsTab";
 import { ROLE_LABELS, departmentLabel, type StaffRole } from "@/lib/roles";
 import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { availableLanguages, findProgramByCode, programLevels } from "@/content/curriculum";
@@ -87,7 +88,7 @@ const MAIL_FOLDERS: { id: MailFolderId; label: string }[] = [
 
 const MAIL_SENDERS = ["info@bmcorporation-cd.com", "brightenedmindcorporation@gmail.com"];
 
-type Tab = "students" | "live" | "payments" | "announcements" | "applications" | "projects" | "devis" | "mail" | "requests" | "progress" | "certificates" | "teachers" | "home" | "profile" | "cards" | "team" | "trail" | "invoices" | "reports" | "visits" | "activity" | "stats" | "placement" | "corrections" | "domestica" | "backups";
+type Tab = "students" | "live" | "payments" | "announcements" | "applications" | "projects" | "devis" | "mail" | "requests" | "progress" | "certificates" | "teachers" | "home" | "profile" | "cards" | "engagements" | "team" | "trail" | "invoices" | "reports" | "visits" | "activity" | "stats" | "placement" | "corrections" | "domestica" | "backups";
 
 export default function AdminPage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -115,6 +116,7 @@ export default function AdminPage() {
   const allowedTabs = (s: { role: StaffRole; department: string | null } | null): Tab[] | "all" => {
     if (!s || s.role === "dg") return "all";
     if (s.role === "auditor") return ["home", "payments", "invoices", "reports", "trail", "profile"];
+    if (s.role === "general") return ["home", "students", "payments", "invoices", "cards", "engagements", "reports", "trail", "profile"];
     return s.department === "academia" ? ["home", "students", "payments", "invoices", "cards", "reports", "trail", "profile"] : ["home", "payments", "invoices", "cards", "reports", "trail", "profile"];
   };
   const tabAllowed = (t: Tab) => {
@@ -1294,7 +1296,7 @@ export default function AdminPage() {
       // storage blocked
     }
     const requestedTab = params.get("tab") || savedTab;
-    const validTabs: Tab[] = ["students", "live", "payments", "announcements", "applications", "projects", "devis", "mail", "requests", "progress", "certificates", "teachers", "team", "trail", "invoices", "reports", "home", "profile", "cards", "visits", "activity", "stats", "placement", "corrections", "domestica", "backups"];
+    const validTabs: Tab[] = ["students", "live", "payments", "announcements", "applications", "projects", "devis", "mail", "requests", "progress", "certificates", "teachers", "team", "trail", "invoices", "reports", "home", "profile", "cards", "engagements", "visits", "activity", "stats", "placement", "corrections", "domestica", "backups"];
     if (requestedTab && (validTabs as string[]).includes(requestedTab)) {
       setTab(requestedTab as Tab);
     }
@@ -1949,7 +1951,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
     );
   }
 
-  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
+  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["engagements", "Engagements"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
     .filter(([id]) => tabAllowed(id) && (!mustComplete || id === "profile"))
     .map(([id, label]) => ({ id, label }));
 
@@ -2012,6 +2014,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             { id: "invoices", label: "Factures", badge: 0 },
             { id: "reports", label: "Rapports", badge: 0 },
             { id: "cards", label: "Cartes de service", badge: 0 },
+            { id: "engagements", label: "Engagements", badge: 0 },
             { id: "trail", label: "Traçabilité", badge: 0 },
             { id: "visits", label: "Visites", badge: 0 },
             { id: "activity", label: "Activité", badge: 0 },
@@ -2027,7 +2030,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             { label: "Étudiants et cours", ids: ["students", "placement", "live", "progress", "certificates", "corrections", "teachers"] },
             { label: "Demandes et argent", ids: ["payments", "invoices", "devis", "projects", "applications", "requests", "domestica"] },
             { label: "Communication", ids: ["mail", "announcements"] },
-            { label: "Suivi du site", ids: ["team", "cards", "reports", "trail", "activity", "visits", "stats", "backups"] },
+            { label: "Suivi du site", ids: ["team", "engagements", "cards", "reports", "trail", "activity", "visits", "stats", "backups"] },
           ].map((g) => ({ label: g.label, ids: g.ids as Tab[] }));
           const groupTabs = groups.map((g) => ({ label: g.label, tabs: g.ids.map((id) => byId.get(id)).filter(Boolean) as { id: Tab; label: string; badge: number }[] })).filter((g) => g.tabs.length > 0);
           const current = groupTabs.find((g) => g.tabs.some((t) => t.id === tab)) ?? groupTabs[0];
@@ -2878,6 +2881,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
         {tab === "invoices" && staff && <InvoicesTab role={staff.role} />}
         {tab === "reports" && staff && <ReportsTab role={staff.role} />}
         {tab === "cards" && staff && staff.role !== "auditor" && <CardsTab role={staff.role} department={staff.department} />}
+        {tab === "engagements" && staff && (staff.role === "dg" || staff.role === "general") && <EngagementsTab />}
         {tab === "trail" && staff && <TrailTab role={staff.role} />}
         {tab === "visits" && <VisitsTab />}
         {tab === "activity" && <ActivityTab />}

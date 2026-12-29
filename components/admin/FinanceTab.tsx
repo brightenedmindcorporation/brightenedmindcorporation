@@ -685,10 +685,11 @@ export default function FinanceTab({
   /** Called after something changed a student's due date, so the list of students is reloaded. */
   onStudentsChanged?: () => void;
   /** Who is looking: the DG decides on expenses, directors amend, agents only record. */
-  role?: "dg" | "director" | "agent" | "auditor";
+  role?: "dg" | "general" | "director" | "agent" | "auditor";
 }) {
-  const isDG = role === "dg";
-  const canEdit = role === "dg" || role === "director" || role === undefined;
+  // The administration and the Directeur Général decide on expenses, set the threshold and amend any entry.
+  const isDG = role === "dg" || role === "general";
+  const canEdit = isDG || role === "director" || role === undefined;
   const canRecord = role !== "auditor";
   const [threshold, setThreshold] = useState<{ thresholdUsd: number; cdfPerUsd: number } | null>(null);
   const [thresholdDraft, setThresholdDraft] = useState("");

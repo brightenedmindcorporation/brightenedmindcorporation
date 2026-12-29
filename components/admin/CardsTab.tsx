@@ -6,6 +6,7 @@ import { compressImage } from "@/lib/imageClient";
 import { CARD_STATUS_LABELS, cardMissing, printableCardsHtml, type CardStatus, type ServiceCard } from "@/lib/serviceCard";
 import { DEPARTMENTS, departmentLabel, type StaffRole } from "@/lib/roles";
 import ServiceCardView from "@/components/staff/ServiceCardView";
+import PhotoCropper from "@/components/staff/PhotoCropper";
 
 const field = "w-full bg-surface-alt border border-line rounded-xl px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:outline-none focus:border-red-600/60 min-h-[44px]";
 const label = "block text-sm font-semibold text-ink-soft mb-1";
@@ -43,7 +44,7 @@ const STATUS_TONE: Record<CardStatus, string> = {
  * administration (DG) approves, creates directly, prints and revokes.
  */
 export default function CardsTab({ role, department }: { role: StaffRole; department: string | null }) {
-  const isDG = role === "dg";
+  const isDG = role === "dg" || role === "general";
   const [cards, setCards] = useState<ServiceCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -203,12 +204,13 @@ export default function CardsTab({ role, department }: { role: StaffRole; depart
 
 /** The request form with the card drawn live beside it, so the person sees what will be printed before sending. */
 function CardForm({ role, department, initial, onCancel, onDone }: { role: StaffRole; department: string | null; initial: Partial<ServiceCard>; onCancel: () => void; onDone: (text: string) => void }) {
-  const isDG = role === "dg";
+  const isDG = role === "dg" || role === "general";
   const [c, setC] = useState<Partial<ServiceCard>>(initial);
   const [people, setPeople] = useState<Person[]>([]);
   const [side, setSide] = useState<"front" | "back">("front");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [toCrop, setToCrop] = useState<File | null>(null);
   const editingId = initial.id;
 
   useEffect(() => {
@@ -232,7 +234,7 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
     setError("");
     try {
       const form = new FormData();
-      form.set("photo", await compressImage(file, 1600, 0.85));
+      form.set("photo", file);
       const r = await api("/api/admin/cards/photo", { method: "POST", body: form });
       setC((v) => ({ ...v, photoUrl: r.url }));
     } catch (e: any) {
@@ -262,6 +264,9 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
 
   return (
     <div className="space-y-5">
+      {toCrop && (
+        <PhotoCropper file={toCrop} aspect={600 / 780} outputWidth={900} title="Cadrer la photo de la carte" onCancel={() => setToCrop(null)} onDone={(f) => { setToCrop(null); upload(f); }} />
+      )}
       <button onClick={onCancel} className={ghost}>← Retour aux cartes</button>
       <div className="grid xl:grid-cols-2 gap-6 items-start">
         <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm space-y-4">
@@ -303,7 +308,7 @@ function CardForm({ role, department, initial, onCancel, onDone }: { role: Staff
             <div>
               <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-red-700 hover:bg-red-600 text-white text-sm font-bold cursor-pointer">
                 {busy === "photo" ? "Envoi…" : c.photoUrl ? "Changer la photo" : "Ajouter la photo (obligatoire)"}
-                <input type="file" accept="image/*" className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
+                <input type="file" accept="image/*" className="sr-only" onChange={(e) => { setToCrop(e.target.files?.[0] ?? null); e.target.value = ""; }} />
               </label>
               <p className="text-xs text-ink-faint mt-1">Visage de face, fond clair. Recadrée automatiquement en portrait.</p>
             </div>

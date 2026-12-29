@@ -3,7 +3,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
-import { isDepartment } from "@/lib/roles";
+import { can, isDepartment } from "@/lib/roles";
 import { addMonths, cleanCardInput, isDate, newVerifyCode, nextCardNumber, toCard } from "@/lib/serviceCardsServer";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
     const caller = await getStaffCaller(bearer(request), "cards.request");
     const col = getAdminDb().collection("serviceCards");
-    const snap = caller.role === "dg" ? await col.limit(1000).get() : await col.where("requestedByUid", "==", caller.uid).limit(300).get();
+    const snap = can(caller.role, "cards.manage") ? await col.limit(1000).get() : await col.where("requestedByUid", "==", caller.uid).limit(300).get();
     const cards = snap.docs.map((d) => toCard(d.id, d.data())).sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
     return NextResponse.json({ cards });
   } catch (error) {
@@ -40,13 +40,13 @@ export async function POST(request: Request) {
     if ("error" in cleaned) return NextResponse.json({ error: cleaned.error }, { status: 400 });
 
     // Directors and agents request for their own department; the DG chooses (including the general management).
-    const department = caller.role === "dg" ? (isDepartment(body.department) || body.department === "direction" ? String(body.department) : "") : caller.department || "";
+    const department = can(caller.role, "cards.manage") ? (isDepartment(body.department) || body.department === "direction" ? String(body.department) : "") : caller.department || "";
     if (!department) return NextResponse.json({ error: "Choisissez le département." }, { status: 400 });
 
     const now = new Date();
     const base = { ...cleaned.fields, department, requestedByUid: caller.uid, requestedByName: caller.name, requestedAt: now, printCount: 0 };
     let doc: Record<string, unknown>;
-    if (caller.role === "dg") {
+    if (can(caller.role, "cards.manage")) {
       const validUntil = isDate(body.validUntil) ? String(body.validUntil) : addMonths(24);
       doc = { ...base, status: "approved", direct: true, number: await nextCardNumber(), verifyCode: newVerifyCode(), validUntil, decidedByName: caller.name, decidedAt: now };
     } else {
@@ -55,8 +55,8 @@ export async function POST(request: Request) {
     const ref = await getAdminDb().collection("serviceCards").add(doc);
     const who = `${cleaned.fields.firstName} ${cleaned.fields.lastName}`;
     await logTrail(caller, {
-      action: caller.role === "dg" ? "card.create" : "card.request",
-      summary: caller.role === "dg" ? `A créé la carte de service de ${who} (${doc.number})` : `A demandé une carte de service pour ${who} (${cleaned.fields.jobTitle})`,
+      action: can(caller.role, "cards.manage") ? "card.create" : "card.request",
+      summary: can(caller.role, "cards.manage") ? `A créé la carte de service de ${who} (${doc.number})` : `A demandé une carte de service pour ${who} (${cleaned.fields.jobTitle})`,
       department: department === "direction" ? null : (department as any),
       target: { type: "card", id: ref.id, label: who },
     });

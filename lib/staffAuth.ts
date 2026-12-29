@@ -1,7 +1,7 @@
 import "server-only";
 import { getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { ADMIN_EMAIL, AuthError } from "@/lib/teacherAuth";
-import { can, isAssignableRole, isDepartment, type Department, type Permission, type StaffRole } from "@/lib/roles";
+import { can, isAssignableRole, isDepartment, oversees, type Department, type Permission, type StaffRole } from "@/lib/roles";
 
 /** Someone who works for BM with an account of their own. */
 export interface StaffCaller {
@@ -34,7 +34,7 @@ export async function getStaffCaller(idToken: string | null | undefined, permiss
 
   let caller: StaffCaller | null = null;
   if (decoded.email === ADMIN_EMAIL) {
-    caller = { uid: decoded.uid, email: decoded.email, name: decoded.name || "Directeur Général", role: "dg", department: null, jobTitle: "Directeur Général" };
+    caller = { uid: decoded.uid, email: decoded.email, name: decoded.name || "Administration", role: "dg", department: null, jobTitle: "Administration" };
   } else {
     const snap = await getAdminDb().collection("staff").doc(decoded.uid).get();
     const data = snap.data();
@@ -47,7 +47,7 @@ export async function getStaffCaller(idToken: string | null | undefined, permiss
         email: decoded.email || data?.email || "",
         name: data?.name || decoded.name || decoded.email || "Équipe BM",
         role: data.role,
-        department: data.role === "auditor" ? null : department,
+        department: data.role === "auditor" || data.role === "general" ? null : department,
         jobTitle: typeof data?.jobTitle === "string" ? data.jobTitle : "",
       };
     }
@@ -62,14 +62,14 @@ export async function getStaffCaller(idToken: string | null | undefined, permiss
  * DG and auditors see everything, a director sees their department, an agent only their own work.
  */
 export function canSee(caller: StaffCaller, item: { department?: string | null; actorUid?: string | null }): boolean {
-  if (caller.role === "dg" || caller.role === "auditor") return true;
+  if (oversees(caller.role) || caller.role === "auditor") return true;
   if ((item.department || "academia") !== caller.department) return false;
   return caller.role === "director" || item.actorUid === caller.uid;
 }
 
 /** Throws 403 unless the person belongs to (or, for the DG, oversees) this department. */
 export function assertDepartment(caller: StaffCaller, department: string): void {
-  if (caller.role === "dg") return;
+  if (oversees(caller.role)) return;
   if (caller.role === "auditor" || caller.department !== department) throw new AuthError("Cette fonction n'appartient pas à votre département.", 403);
 }
 
@@ -81,7 +81,7 @@ export function assertDepartment(caller: StaffCaller, department: string): void 
 export async function requireAcademia(idToken: string | null | undefined, opts: { dgOnly?: boolean } = {}): Promise<StaffCaller> {
   const caller = await getStaffCaller(idToken, "students.manage");
   assertDepartment(caller, "academia");
-  if (opts.dgOnly && caller.role !== "dg") throw new AuthError("Seul le Directeur Général peut supprimer définitivement.", 403);
+  if (opts.dgOnly && caller.role !== "dg") throw new AuthError("Seule l'administration peut supprimer définitivement.", 403);
   if (caller.role === "agent") throw new AuthError("Cette décision revient au directeur d'Academia ou au DG.", 403);
   return caller;
 }

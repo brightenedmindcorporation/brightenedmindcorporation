@@ -3,7 +3,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
-import { isDepartment } from "@/lib/roles";
+import { can, isDepartment } from "@/lib/roles";
 import { addMonths, cleanCardInput, isDate, newVerifyCode, nextCardNumber, toCard } from "@/lib/serviceCardsServer";
 import { createNotification } from "@/lib/notifications";
 
@@ -19,7 +19,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
     const caller = await getStaffCaller(bearer(request), "cards.request");
-    const isDG = caller.role === "dg";
+    const isDG = can(caller.role, "cards.manage");
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
     const ref = getAdminDb().collection("serviceCards").doc(id);

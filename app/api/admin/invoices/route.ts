@@ -3,7 +3,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { canSee, getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
-import { departmentLabel, isDepartment, type Department } from "@/lib/roles";
+import { departmentLabel, isDepartment, oversees, type Department } from "@/lib/roles";
 import { uploadToCloudinary } from "@/lib/cloudinary";
 import { refuseUpload } from "@/lib/uploadPolicy";
 import { toInvoice } from "@/lib/invoicesServer";
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) return NextResponse.json({ error: "Montant invalide." }, { status: 400 });
     if (vat !== null && (!Number.isFinite(vat) || vat < 0 || vat > amount)) return NextResponse.json({ error: "Montant de TVA invalide." }, { status: 400 });
 
-    const department: Department = caller.role === "dg" ? (isDepartment(form.get("department")) ? (form.get("department") as Department) : "academia") : (caller.department as Department);
+    const department: Department = oversees(caller.role) ? (isDepartment(form.get("department")) ? (form.get("department") as Department) : "academia") : (caller.department as Department);
 
     const dup = await getAdminDb().collection("invoices").where("number", "==", number).get();
     if (dup.docs.some((d) => d.data().kind === kind && !d.data().voided)) {

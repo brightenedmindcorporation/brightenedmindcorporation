@@ -13,6 +13,7 @@ match /staffProfiles/{id}   { allow read, write: if false; }
 match /staffPrivate/{id}    { allow read, write: if false; }   // identité, adresse, pièce d'identité
 match /staffIdScans/{id}    { allow read, write: if false; }   // photos des pièces d'identité
 match /staffSignatures/{id} { allow read, write: if false; }
+match /engagements/{id}    { allow read, write: if false; }   // formulaires d'engagement (contrat, rémunération)
 match /serviceCards/{id}    { allow read, write: if false; }   // cartes de service (la vérification publique passe par le serveur)
 match /auditTrail/{id}  { allow read, write: if false; }
 match /invoices/{id}    { allow read, write: if false; }
@@ -76,6 +77,22 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] Signature : scan ou dessin ; le fond blanc disparaît ; un reçu établi par cette personne porte sa signature et son nom ; sans signature, le reçu est comme avant.
 - [ ] Un directeur ou un agent ne peut pas ouvrir le dossier d'un collègue.
 - [ ] Le poste libre (ex. « Responsable des inscriptions ») s'affiche à la place du niveau d'accès dans la barre latérale, la traçabilité et les rapports.
+
+**Administration et Directeur Général (deux comptes distincts)**
+- [ ] Le compte d'administration (celui du propriétaire du site) garde l'administration complète, et il est le seul à créer les comptes, y compris celui du Directeur Général.
+- [ ] Dans Équipe, le rôle « Directeur Général » existe ; un second DG actif est refusé tant que le premier n'est pas désactivé (passation).
+- [ ] Le DG se connecte sur /admin avec son compte : il arrive sur sa propre page de travail (barre latérale « Direction Générale »), voit tous les départements, approuve les dépenses, approuve et imprime les cartes, et accède aux engagements. Il ne gère pas les comptes et ne voit pas les pièces d'identité des autres.
+- [ ] Le DG reçoit les rapports par e-mail comme l'administration.
+
+**Engagements (formulaire d'engagement du personnel)**
+- [ ] L'administration et le DG voient l'onglet Engagements ; aucun autre rôle.
+- [ ] Création d'un formulaire (identité, poste, contrat, rémunération, pièces remises), numéro ENG-AAAA-NNNN, état Brouillon.
+- [ ] Impression A4 : en-tête, sections, engagements de l'agent, zones de signature, sceau, signature de la personne qui imprime si elle en a une.
+- [ ] « Enregistrer la signature » le passe en cours ; un formulaire signé ne se modifie plus ; « Mettre fin » demande un motif.
+- [ ] La traçabilité ne montre jamais le salaire.
+
+**Recadrage des photos**
+- [ ] Photo de profil, photo de carte de service et photo donnée à la création d'un compte : une fenêtre de recadrage s'ouvre (déplacer, zoomer, tourner) avant l'envoi.
 
 **Cartes de service**
 - [ ] Un agent remplit la demande, voit le recto et le verso, l'envoie : elle apparaît « En attente » chez le DG, avec une trace.

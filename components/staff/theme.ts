@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, GraduationCap, Home, Megaphone, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, Crown, GraduationCap, Home, Megaphone, ShieldCheck, type LucideIcon } from "lucide-react";
 import { departmentLabel, type StaffRole } from "@/lib/roles";
 
 /** Each department has its own colour and icon, so a director always knows where they are. */
@@ -17,9 +17,11 @@ const THEMES: Record<string, Omit<WorkspaceTheme, "key" | "label">> = {
   domestica: { from: "#059669", to: "#053b2c", accent: "#10b981", icon: Home },
   events: { from: "#d97706", to: "#6b3207", accent: "#f59e0b", icon: CalendarDays },
   audit: { from: "#475569", to: "#0b1220", accent: "#64748b", icon: ShieldCheck },
+  direction: { from: "#1f2a52", to: "#0a0f24", accent: "#c9a227", icon: Crown },
 };
 
 export function workspaceTheme(role: StaffRole, department: string | null): WorkspaceTheme {
+  if (role === "general") return { key: "direction", label: "Direction Générale", ...THEMES.direction };
   if (role === "auditor") return { key: "audit", label: "Cabinet d'audit", ...THEMES.audit };
   const key = department && THEMES[department] ? department : "academia";
   return { key, label: department ? departmentLabel(department) : "BM Corporation", ...(THEMES[key] ?? { ...THEMES.academia, icon: Building2 }) };

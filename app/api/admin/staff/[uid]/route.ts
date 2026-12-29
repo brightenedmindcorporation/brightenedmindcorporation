@@ -61,6 +61,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ui
       const needsDepartment = role === "director" || role === "agent";
       const department = needsDepartment ? (body.department !== undefined ? body.department : member.department) : null;
       if (needsDepartment && !isDepartment(department)) return NextResponse.json({ error: "Choisissez le département." }, { status: 400 });
+      if (role === "general" && member.active !== false) {
+        const others = await getAdminDb().collection("staff").where("role", "==", "general").where("active", "==", true).get();
+        if (others.docs.some((d) => d.id !== uid)) return NextResponse.json({ error: "Il y a déjà un Directeur Général actif." }, { status: 409 });
+      }
       if (role === "director" && member.active !== false) {
         const others = await getAdminDb().collection("staff").where("role", "==", "director").where("department", "==", department).where("active", "==", true).get();
         if (others.docs.some((d) => d.id !== uid)) {
@@ -72,6 +76,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ui
       changes.push(`${ROLE_LABELS[role as keyof typeof ROLE_LABELS]}${department ? ` · ${departmentLabel(department)}` : ""}`);
     }
     if (typeof body.active === "boolean") {
+      if (body.active && member.role === "general") {
+        const others = await getAdminDb().collection("staff").where("role", "==", "general").where("active", "==", true).get();
+        if (others.docs.some((d) => d.id !== uid)) return NextResponse.json({ error: "Il y a déjà un Directeur Général actif. Désactivez-le d'abord." }, { status: 409 });
+      }
       if (body.active && member.role === "director") {
         const others = await getAdminDb().collection("staff").where("role", "==", "director").where("department", "==", member.department).where("active", "==", true).get();
         if (others.docs.some((d) => d.id !== uid)) {

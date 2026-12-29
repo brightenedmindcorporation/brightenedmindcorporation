@@ -74,7 +74,7 @@ export default function TrailTab({ role }: { role: StaffRole }) {
     .filter((e) => actor === "all" || e.actorUid === actor)
     .filter((e) => !q.trim() || `${e.summary} ${e.actorName}`.toLowerCase().includes(q.trim().toLowerCase()));
 
-  const wide = role === "dg" || role === "auditor";
+  const wide = role === "dg" || role === "general" || role === "auditor";
   const intro =
     role === "agent"
       ? "Voici l'historique de tout ce que vous avez fait sur la plateforme."

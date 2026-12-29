@@ -6,6 +6,7 @@ import { auth } from "@/lib/firebase";
 import { compressImage } from "@/lib/imageClient";
 import { ID_TYPES, REQUIRED_LABELS } from "@/lib/staffProfile";
 import { workspaceTheme } from "@/components/staff/theme";
+import PhotoCropper from "@/components/staff/PhotoCropper";
 import type { StaffRole } from "@/lib/roles";
 
 interface Profile {
@@ -139,6 +140,7 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [version, setVersion] = useState(0);
   const [sigMode, setSigMode] = useState<"scan" | "draw">("scan");
+  const [toCrop, setToCrop] = useState<File | null>(null);
 
   const load = useCallback(async () => {
     if (preview) {
@@ -222,6 +224,19 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 py-2">
+      {toCrop && (
+        <PhotoCropper
+          file={toCrop}
+          aspect={1}
+          outputWidth={720}
+          title="Cadrer votre photo de profil"
+          onCancel={() => setToCrop(null)}
+          onDone={(f) => {
+            setToCrop(null);
+            upload("/api/staff/profile/photo", "photo", f, {}, "Photo enregistrée.", false);
+          }}
+        />
+      )}
       {onboarding && (
         <section className="rounded-3xl text-white p-6 sm:p-8" style={{ background: `linear-gradient(120deg, ${theme.from}, ${theme.to})` }}>
           <h2 className="text-2xl font-black tracking-tight">Bienvenue, {name.split(/\s+/)[0]}</h2>
@@ -251,7 +266,7 @@ export default function ProfileForm({ role, department, name, onboarding, onChan
           <div className="space-y-2">
             <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl bg-red-700 hover:bg-red-600 text-white text-sm font-bold cursor-pointer">
               <Camera size={17} /> {busy === "/api/staff/profile/photo" ? "Envoi…" : p.photoUrl ? "Changer la photo" : "Prendre ou choisir une photo"}
-              <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => upload("/api/staff/profile/photo", "photo", e.target.files?.[0], {}, "Photo enregistrée.")} />
+              <input type="file" accept="image/*" capture="user" className="sr-only" onChange={(e) => { setToCrop(e.target.files?.[0] ?? null); e.target.value = ""; }} />
             </label>
             <p className="text-xs text-ink-faint">Visage de face, fond clair, sans lunettes de soleil. La photo est recadrée automatiquement.</p>
           </div>

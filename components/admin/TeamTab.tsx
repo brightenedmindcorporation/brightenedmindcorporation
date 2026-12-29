@@ -6,6 +6,7 @@ import { ASSIGNABLE_ROLES, DEPARTMENTS, ROLE_LABELS, departmentLabel, type Depar
 import { SUGGESTED_JOB_TITLES } from "@/lib/jobTitles";
 import { ID_TYPES } from "@/lib/staffProfile";
 import { compressImage } from "@/lib/imageClient";
+import PhotoCropper from "@/components/staff/PhotoCropper";
 
 interface Member {
   id: string;
@@ -54,6 +55,7 @@ export default function TeamTab() {
   const [file, setFile] = useState(emptyFile);
   const [photo, setPhoto] = useState<File | null>(null);
   const [idFront, setIdFront] = useState<File | null>(null);
+  const [toCrop, setToCrop] = useState<File | null>(null);
   const setF = (k: keyof typeof emptyFile) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setFile((v) => ({ ...v, [k]: e.target.value }));
 
   const load = async () => {
@@ -213,7 +215,8 @@ export default function TeamTab() {
             <input value={file.emergencyName} onChange={setF("emergencyName")} placeholder="Personne à prévenir (nom)" className={field} />
             <input value={file.emergencyPhone} onChange={setF("emergencyPhone")} inputMode="tel" placeholder="Personne à prévenir (téléphone)" className={field} />
             <label className="text-sm text-ink-soft">Photo d&apos;identité
-              <input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} className="block mt-1 text-sm text-ink" />
+              <input type="file" accept="image/*" onChange={(e) => { setToCrop(e.target.files?.[0] ?? null); e.target.value = ""; }} className="block mt-1 text-sm text-ink" />
+              {photo && <span className="block mt-1 text-xs text-emerald-600">Photo cadrée ✓</span>}
             </label>
             <label className="text-sm text-ink-soft">Pièce d&apos;identité (recto)
               <input type="file" accept="image/*" onChange={(e) => setIdFront(e.target.files?.[0] ?? null)} className="block mt-1 text-sm text-ink" />
@@ -228,10 +231,11 @@ export default function TeamTab() {
           {creating ? "Création…" : "Créer le compte / ajouter le rôle"}
         </button>
         <p className="text-sm text-ink-faint">
-          Le <b>poste</b> est libre : c&apos;est ce qui s&apos;affiche partout (barre latérale, traçabilité, rapports). Le <b>niveau d&apos;accès</b> décide de ce que la personne peut faire. La personne reçoit un e-mail avec un lien pour choisir son mot de passe, puis complète son dossier (photo, pièce d&apos;identité…) à sa première connexion. Un seul directeur actif par département.
+          Le <b>poste</b> est libre : c&apos;est ce qui s&apos;affiche partout (barre latérale, traçabilité, rapports). Le <b>niveau d&apos;accès</b> décide de ce que la personne peut faire. La personne reçoit un e-mail avec un lien pour choisir son mot de passe, puis complète son dossier (photo, pièce d&apos;identité…) à sa première connexion. Un seul directeur actif par département, et un seul Directeur Général actif : pour passer le relais, désactivez l&apos;ancien puis créez ou activez le nouveau.
         </p>
       </div>
 
+      {toCrop && <PhotoCropper file={toCrop} aspect={1} outputWidth={720} title="Cadrer la photo de profil" onCancel={() => setToCrop(null)} onDone={(f) => { setToCrop(null); setPhoto(f); }} />}
       {dossier && <DossierModal member={dossier} onClose={() => setDossier(null)} />}
 
       <div className="space-y-3">

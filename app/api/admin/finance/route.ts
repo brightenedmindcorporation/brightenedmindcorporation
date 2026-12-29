@@ -9,7 +9,7 @@ import { assertDepartment, canSee, getStaffCaller, type StaffCaller } from "@/li
 import { logTrail } from "@/lib/auditTrail";
 import { getApprovalSettings, needsApproval } from "@/lib/approval";
 import { createNotification } from "@/lib/notifications";
-import { isDepartment, type Department, type Permission } from "@/lib/roles";
+import { isDepartment, oversees, can, type Department, type Permission } from "@/lib/roles";
 
 // Live administration data: never cached.
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ async function requireStaff(request: Request, permission: Permission): Promise<S
 
 /** Only the DG, or the director of the department the entry belongs to, may change or cancel an entry. */
 function assertCanAmend(caller: StaffCaller, department: string) {
-  if (caller.role === "dg") return;
+  if (oversees(caller.role)) return;
   if (caller.role !== "director") throw new HttpError("Seul le directeur du département ou le DG peut modifier ou annuler une opération.", 403);
   assertDepartment(caller, department);
 }
@@ -171,7 +171,7 @@ export async function GET(request: Request) {
     // DG and auditors: everything. Director: their department. Agent: only what they recorded themselves.
     const lines: JournalLine[] = [
       ...ledgerSnap.docs.filter((doc) => canSee(caller, { department: doc.data().department, actorUid: doc.data().createdByUid })).map((doc) => ledgerLine(doc.id, doc.data())),
-      ...(caller.role === "agent" ? [] : paySnap.docs.filter((doc) => canSee(caller, { department: "academia", actorUid: null }) || caller.role === "dg")
+      ...(caller.role === "agent" ? [] : paySnap.docs.filter((doc) => canSee(caller, { department: "academia", actorUid: null }) || oversees(caller.role))
         .filter((doc) => ["paid", "pending"].includes(doc.data().status))
         .map((doc) => paymentLine(doc.id, doc.data()))),
     ];
@@ -204,7 +204,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const entry = cleanEntry(body);
     // The money belongs to a department: the person's own, or (DG) the one they pick, Academia by default.
-    const department: Department = caller.role === "dg" ? (isDepartment(body.department) ? body.department : "academia") : (caller.department as Department);
+    const department: Department = oversees(caller.role) ? (isDepartment(body.department) ? body.department : "academia") : (caller.department as Department);
     // Students and their tuition belong to BM Academia only.
     if (department !== "academia" && (body.studentUid || body.langCode)) throw new HttpError("Les étudiants et leurs mensualités concernent BM Academia uniquement.");
     await assertNewReference(entry.details, entry.account);
@@ -244,7 +244,7 @@ export async function POST(request: Request) {
     const monthsInfo = tuition ? { months: tuition.months, paidUntilBefore: tuition.before ?? null, paidUntilAfter: tuition.after, ...(tuition.cycleStart ? { cycleStart: tuition.cycleStart } : {}) } : {};
     const description = entry.description || (tuition ? `${tuition.months} mois payé${tuition.months > 1 ? "s" : ""}` : "");
     // An expense or withdrawal at or above the threshold, recorded by anyone but the DG, waits for the DG's approval.
-    const pending = caller.role !== "dg" && needsApproval(await getApprovalSettings(), entry);
+    const pending = !can(caller.role, "expense.approve") && needsApproval(await getApprovalSettings(), entry);
     const doc = { ...entry, description, ...link, ...monthsInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin, createdByUid: caller.uid, createdByName: caller.name, department, ...(pending ? { approval: "pending" } : {}) };
     await ref.set(doc);
     if (pending) {
@@ -312,7 +312,7 @@ export async function PATCH(request: Request) {
       patch = { ...cleanEntry({ ...current, ...body }), editedAt: new Date() };
       // A director who raises an expense above the threshold sends it back to the DG.
       const changedAmount = Number(patch.amount) !== Number(current.amount) || patch.currency !== current.currency;
-      if (caller.role !== "dg" && (changedAmount || current.approval !== "approved") && needsApproval(await getApprovalSettings(), patch as any)) patch.approval = "pending";
+      if (!can(caller.role, "expense.approve") && (changedAmount || current.approval !== "approved") && needsApproval(await getApprovalSettings(), patch as any)) patch.approval = "pending";
       await assertNewReference(patch.details, patch.account, id);
       if (current.type !== patch.type) throw new HttpError("Le type d'une opération ne peut pas être changé : annulez-la et recréez-la.");
     }

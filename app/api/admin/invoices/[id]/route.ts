@@ -3,7 +3,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { assertDepartment, canSee, getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
-import { can } from "@/lib/roles";
+import { can, oversees } from "@/lib/roles";
 import { toInvoice } from "@/lib/invoicesServer";
 
 export const dynamic = "force-dynamic";
@@ -41,8 +41,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         target: { type: "invoice", id, label: d.number },
       });
     } else if (body.action === "void" || body.action === "restore") {
-      if (caller.role !== "dg") {
-        if (caller.role !== "director") throw new AuthError("Seul le directeur du département ou le DG peut annuler une facture.", 403);
+      if (!oversees(caller.role)) {
+        if (caller.role !== "director") throw new AuthError("Seul le directeur du département ou la direction peut annuler une facture.", 403);
         assertDepartment(caller, d.department);
       }
       const reason = text(body.reason, 200);

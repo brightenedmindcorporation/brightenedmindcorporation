@@ -49,8 +49,8 @@ export default function InvoicesTab({ role }: { role: StaffRole }) {
 
   const canWrite = role !== "auditor";
   const canReview = role === "auditor" || role === "dg";
-  const canVoid = role === "dg" || role === "director";
-  const wide = role === "dg" || role === "auditor";
+  const canVoid = role === "dg" || role === "general" || role === "director";
+  const wide = role === "dg" || role === "general" || role === "auditor";
 
   const load = async () => {
     try {
@@ -168,7 +168,7 @@ export default function InvoicesTab({ role }: { role: StaffRole }) {
               <option value="USD">$ USD</option>
               <option value="CDF">FC CDF</option>
             </select>
-            {role === "dg" && (
+            {(role === "dg" || role === "general") && (
               <select name="department" className={field} aria-label="Département">
                 {DEPARTMENTS.map((d) => (
                   <option key={d.id} value={d.id}>{d.label}</option>

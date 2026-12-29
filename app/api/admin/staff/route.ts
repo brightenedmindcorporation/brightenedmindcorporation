@@ -54,7 +54,14 @@ export async function POST(request: Request) {
     }
     const dept = needsDepartment ? department : null;
 
-    // One director per department: the DG said "chacun chapeaute un département".
+    // One Directeur Général at a time: to hand over, the previous one is deactivated first.
+    if (role === "general") {
+      const existing = await getAdminDb().collection("staff").where("role", "==", "general").where("active", "==", true).get();
+      if (!existing.empty) {
+        return NextResponse.json({ error: "Il y a déjà un Directeur Général actif. Désactivez-le d'abord pour passer le relais." }, { status: 409 });
+      }
+    }
+    // One director per department: "chacun chapeaute un département".
     if (role === "director") {
       const existing = await getAdminDb().collection("staff").where("role", "==", "director").where("department", "==", dept).where("active", "==", true).get();
       if (!existing.empty) {

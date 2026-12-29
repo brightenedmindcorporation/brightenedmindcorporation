@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
+import { oversees } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const photos = new Map(profSnap.docs.map((p) => [p.id, p.data().photoUrl || ""]));
     const people = staffSnap.docs
       .map((d) => ({ uid: d.id, ...(d.data() as any) }))
-      .filter((s) => s.active !== false && s.role !== "auditor" && (caller.role === "dg" || s.department === caller.department))
+      .filter((s) => s.active !== false && s.role !== "auditor" && (oversees(caller.role) || s.department === caller.department))
       .map((s) => ({ uid: s.uid, name: s.name, jobTitle: s.jobTitle || "", department: s.department || "", photoUrl: photos.get(s.uid) || "" }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return NextResponse.json({ people });
