@@ -41,7 +41,7 @@ const ghost = "px-3 py-1.5 rounded-lg border border-line text-ink-soft hover:tex
 const needsDepartment = (role: StaffRole) => role === "director" || role === "agent";
 
 /** The DG creates and manages the accounts of directors, agents and the audit firm. */
-export default function TeamTab() {
+export default function TeamTab({ createOnly = false }: { createOnly?: boolean }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -61,6 +61,7 @@ export default function TeamTab() {
   const setF = (k: keyof typeof emptyFile) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setFile((v) => ({ ...v, [k]: e.target.value }));
 
   const load = async () => {
+    if (createOnly) { setLoading(false); return; }
     try {
       const result = await authedFetch("/api/admin/staff");
       setMembers(result.staff || []);
@@ -184,7 +185,7 @@ export default function TeamTab() {
           />
           <datalist id="job-titles">{SUGGESTED_JOB_TITLES.map((t) => <option key={t} value={t} />)}</datalist>
           <select value={role} onChange={(e) => setRole(e.target.value as StaffRole)} className={field} aria-label="Niveau d'accès">
-            {ASSIGNABLE_ROLES.map((r) => (
+            {ASSIGNABLE_ROLES.filter((r) => !createOnly || r !== "general").map((r) => (
               <option key={r} value={r}>Accès : {ROLE_LABELS[r]}</option>
             ))}
           </select>
@@ -200,7 +201,7 @@ export default function TeamTab() {
             </p>
           )}
         </div>
-        <details className="rounded-xl border border-line bg-surface-alt/50 px-4 py-3">
+        {!createOnly && <details className="rounded-xl border border-line bg-surface-alt/50 px-4 py-3">
           <summary className="cursor-pointer text-sm font-bold text-ink">Dossier personnel (facultatif ici)</summary>
           <p className="text-sm text-ink-faint mt-2">Renseignez ce que vous avez déjà. La personne complétera le reste à sa première connexion : elle ne pourra pas travailler tant que son dossier n&apos;est pas complet.</p>
           <div className="grid sm:grid-cols-2 gap-3 mt-3">
@@ -224,7 +225,7 @@ export default function TeamTab() {
               <input type="file" accept="image/*" onChange={(e) => setIdFront(e.target.files?.[0] ?? null)} className="block mt-1 text-sm text-ink" />
             </label>
           </div>
-        </details>
+        </details>}
         <button
           onClick={() => create()}
           disabled={creating || !name.trim() || !email.trim()}
@@ -240,6 +241,9 @@ export default function TeamTab() {
       {toCrop && <PhotoCropper file={toCrop} aspect={1} outputWidth={720} title="Cadrer la photo de profil" onCancel={() => setToCrop(null)} onDone={(f) => { setToCrop(null); setPhoto(f); }} />}
       {dossier && <DossierModal member={dossier} onClose={() => setDossier(null)} onChanged={load} />}
 
+      {createOnly ? (
+        <p className="text-sm text-ink-faint">Vous créez les comptes ; la personne reçoit un e-mail pour choisir son mot de passe et complète elle-même son dossier. La gestion (désactiver, supprimer, voir un dossier) reste à l&apos;administration.</p>
+      ) : (
       <div className="space-y-3">
         {loading ? (
           <div className="p-4 rounded-2xl border border-line bg-surface text-ink-soft">Chargement…</div>
@@ -304,6 +308,7 @@ export default function TeamTab() {
           ))
         )}
       </div>
+      )}
     </div>
   );
 }

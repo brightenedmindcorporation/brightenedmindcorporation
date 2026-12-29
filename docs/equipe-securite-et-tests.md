@@ -98,6 +98,11 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] Attestation de travail : numérotée ATT-AAAA-NNNN, uniquement pour un engagement signé ou terminé, tracée ; elle ne montre jamais le salaire.
 - [ ] La création des comptes reste à l'administration.
 
+**Le Directeur Général crée des comptes**
+- [ ] Connecté comme Directeur Général : un onglet « Équipe » apparaît ; on peut créer un directeur, un agent ou un cabinet d'audit (pas un autre Directeur Général).
+- [ ] Il ne voit ni la liste des comptes, ni les dossiers personnels, et ne peut ni désactiver ni supprimer (réservé à l'administration).
+- [ ] La création apparaît dans la traçabilité, au nom du Directeur Général.
+
 **Paiement par acomptes (mensualité des étudiants)**
 - [ ] Finances > Paiement reçu > étudiant > « Paiement partiel (acompte) » : 20 $ sur 50 $ donnent un accès proportionnel (environ 12 jours), le journal écrit « Acompte de 20 $ · il reste 30 $ à payer ».
 - [ ] Le minimum accepté est 10 % de la mensualité (5 $ pour 50 $), sauf pour finir exactement le reste.

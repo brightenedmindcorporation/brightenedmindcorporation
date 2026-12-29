@@ -50,6 +50,7 @@ export function isAssignableRole(value: unknown): value is StaffRole {
 /** What a person may do. Checked on the server for every request. */
 export type Permission =
   | "team.manage" // create/modify/disable staff accounts
+  | "team.create" // create director / agent / auditor accounts only (the Directeur Général), nothing else on the team
   | "audit.all" // read the trail of every department
   | "audit.department" // read the trail of one's own department
   | "audit.self" // read one's own trail
@@ -66,8 +67,8 @@ export type Permission =
   | "hr.prepare"; // HR work: see the whole personnel, prepare engagement forms and payslips, see leave requests
 
 const PERMISSIONS: Record<StaffRole, Permission[]> = {
-  dg: ["team.manage", "audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "audit.review", "students.manage", "cards.request", "cards.manage", "hr.manage", "hr.prepare"],
-  general: ["audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "students.manage", "cards.request", "cards.manage", "hr.manage", "hr.prepare"],
+  dg: ["team.manage", "team.create", "audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "audit.review", "students.manage", "cards.request", "cards.manage", "hr.manage", "hr.prepare"],
+  general: ["team.create", "audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "students.manage", "cards.request", "cards.manage", "hr.manage", "hr.prepare"],
   director: ["audit.department", "audit.self", "finance.read", "finance.write", "students.manage", "invoices.read", "invoices.write", "cards.request"],
   agent: ["audit.self", "finance.read", "finance.write", "students.manage", "invoices.read", "invoices.write", "cards.request"],
   auditor: ["audit.all", "audit.self", "finance.read", "invoices.read", "audit.review"],

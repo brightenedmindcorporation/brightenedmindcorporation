@@ -56,9 +56,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    const dg = await getStaffCaller(bearer(request), "team.manage");
+    const dg = await getStaffCaller(bearer(request), "team.create");
 
     const { name, email, role, department, linkExisting, jobTitle } = await request.json();
+    // The Directeur Général creates the team below them; only the administration appoints a Directeur Général.
+    if (role === "general" && dg.role !== "dg") return NextResponse.json({ error: "Seule l'administration peut nommer un Directeur Général." }, { status: 403 });
     const cleanName = String(name || "").trim().slice(0, 80);
     const cleanEmail = String(email || "").trim().toLowerCase();
     if (!cleanName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {

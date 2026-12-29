@@ -128,6 +128,7 @@ export default function AdminPage() {
     const list: Tab[] = ["home"];
     if (s.role === "general" || s.department === "academia") list.push("students");
     list.push("payments", "invoices", "cards");
+    if (perms.includes("team.create")) list.push("team");
     // The human resources work (personnel, engagements, payroll, leave) follows the HR powers, not the title.
     if (perms.includes("hr.prepare")) list.push("personnel", "salaries", "engagements", "payroll", "leave", "attendance");
     list.push("mypay", "myleave", "myattendance", "reports", "trail", "profile");
@@ -1965,7 +1966,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
     );
   }
 
-  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["personnel", "Personnel"], ["salaries", "Rémunérations"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["engagements", "Engagements"], ["payroll", "Paie"], ["leave", "Congés"], ["attendance", "Présences"], ["mypay", "Ma paie"], ["myleave", "Mes congés"], ["myattendance", "Mes présences"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
+  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["personnel", "Personnel"], ["team", "Équipe"], ["salaries", "Rémunérations"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["engagements", "Engagements"], ["payroll", "Paie"], ["leave", "Congés"], ["attendance", "Présences"], ["mypay", "Ma paie"], ["myleave", "Mes congés"], ["myattendance", "Mes présences"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
     .filter(([id]) => tabAllowed(id) && (!mustComplete || id === "profile"))
     .map(([id, label]) => ({ id, label }));
 
@@ -2896,7 +2897,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
 
         {/* ================= TEACHERS TAB ================= */}
         {tab === "teachers" && <TeachersTab />}
-        {tab === "team" && isDG && <TeamTab />}
+        {tab === "team" && (isDG || staff?.permissions?.includes("team.create")) && <TeamTab createOnly={!isDG} />}
         {tab === "invoices" && staff && <InvoicesTab role={staff.role} />}
         {tab === "reports" && staff && <ReportsTab role={staff.role} />}
         {tab === "cards" && staff && staff.role !== "auditor" && <CardsTab role={staff.role} department={staff.department} />}
