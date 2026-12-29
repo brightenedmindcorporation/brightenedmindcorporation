@@ -17,7 +17,7 @@ const fail = (error: any) => {
 export async function GET(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    await getStaffCaller(bearer(request), "hr.manage");
+    await getStaffCaller(bearer(request), "hr.prepare");
     const snap = await getAdminDb().collection("engagements").limit(1000).get();
     const engagements = snap.docs.map((d) => toEngagement(d.id, d.data())).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
     return NextResponse.json({ engagements });
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    const caller = await getStaffCaller(bearer(request), "hr.manage");
+    const caller = await getStaffCaller(bearer(request), "hr.prepare");
     const cleaned = cleanEngagement(await request.json().catch(() => ({})));
     if ("error" in cleaned) return NextResponse.json({ error: cleaned.error }, { status: 400 });
     const number = await nextEngagementNumber();

@@ -3,6 +3,7 @@ import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { logTrail } from "@/lib/auditTrail";
+import { can } from "@/lib/roles";
 import { cleanEngagement, toEngagement } from "@/lib/engagementsServer";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ const isDate = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v)) && !isNaN(n
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    const caller = await getStaffCaller(bearer(request), "hr.manage");
+    const caller = await getStaffCaller(bearer(request), "hr.prepare");
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
     const ref = getAdminDb().collection("engagements").doc(id);
@@ -35,11 +36,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await ref.update(cleaned.fields);
       await log("engagement.update", `A corrigé le formulaire d'engagement ${d.number} de ${who}`);
     } else if (body.action === "sign") {
+      if (!can(caller.role, "hr.manage", caller.department)) throw new AuthError("La signature d'un engagement est enregistrée par le directeur des ressources humaines ou la direction.", 403);
       if (d.status !== "draft") return NextResponse.json({ error: "Ce formulaire est déjà signé." }, { status: 400 });
       const signedAt = isDate(body.signedAt) ? String(body.signedAt) : new Date().toISOString().slice(0, 10);
       await ref.update({ status: "signed", signedAt });
       await log("engagement.sign", `A enregistré la signature du formulaire d'engagement ${d.number} de ${who} (${signedAt})`);
     } else if (body.action === "end") {
+      if (!can(caller.role, "hr.manage", caller.department)) throw new AuthError("Mettre fin à un engagement revient au directeur des ressources humaines ou à la direction.", 403);
       if (d.status !== "signed") return NextResponse.json({ error: "Seul un engagement en cours peut être terminé." }, { status: 400 });
       const reason = text(body.reason, 200);
       if (!reason) return NextResponse.json({ error: "Indiquez le motif (fin de contrat, démission, licenciement…)." }, { status: 400 });

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { BarChart3, FileSignature, FileText, GraduationCap, History, IdCard, LayoutDashboard, Lock, LogOut, UserRound, Wallet, type LucideIcon } from "lucide-react";
+import { Banknote, BarChart3, CalendarCheck, CalendarDays, UsersRound, FileSignature, FileText, GraduationCap, History, IdCard, LayoutDashboard, Lock, LogOut, UserRound, Wallet, type LucideIcon } from "lucide-react";
 import { ROLE_LABELS, type StaffRole } from "@/lib/roles";
 import { workspaceTheme } from "@/components/staff/theme";
 
@@ -20,6 +20,11 @@ const ICONS: Record<string, LucideIcon> = {
   profile: UserRound,
   cards: IdCard,
   engagements: FileSignature,
+  payroll: Banknote,
+  mypay: Banknote,
+  personnel: UsersRound,
+  leave: CalendarDays,
+  myleave: CalendarCheck,
 };
 
 const initials = (name: string) =>

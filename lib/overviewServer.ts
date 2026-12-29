@@ -24,6 +24,19 @@ export interface Overview {
   team: { uid: string; name: string; role: string; actions: number; lastAt: string }[];
   /** The service card made for me, once approved: I can see it and take it as PDF or picture before it is printed. */
   myCard: ServiceCard | null;
+  /** My latest paid payslip (the workspace announces it). */
+  latestPayslip: { id: string; month: string; paidAt: string } | null;
+  /** The figures of the human resources department (only for its members). */
+  hr: {
+    headcount: number;
+    onLeaveToday: number;
+    pendingLeave: number;
+    incompleteFiles: number;
+    idToVerify: number;
+    draftEngagements: number;
+    endingSoon: { name: string; endDate: string }[];
+    payroll: { month: string; status: "none" | "draft" | "validated" | "paid" };
+  } | null;
 }
 
 /** Everything the workspace home needs, already cut down to what the caller may see. */
@@ -111,6 +124,38 @@ export async function buildOverview(caller: StaffCaller): Promise<Overview> {
     console.error("Own card lookup failed (non-fatal):", error);
   }
 
+  let latestPayslip: { id: string; month: string; paidAt: string } | null = null;
+  try {
+    const paid = (await db.collection("payslips").where("uid", "==", caller.uid).where("status", "==", "paid").get()).docs.map((d) => ({ id: d.id, month: String(d.data().month), paidAt: String(d.data().paidAt || "") })).sort((a, b) => b.month.localeCompare(a.month));
+    latestPayslip = paid[0] ?? null;
+  } catch (error) {
+    console.error("Payslip lookup failed (non-fatal):", error);
+  }
+
+  let hr: Overview["hr"] = null;
+  if (caller.department === "rh") {
+    try {
+      const todayLocal = ymd(new Date(Date.now() + TZ_HOURS * 3600_000));
+      const [eng, leave, staff, prof, run] = await Promise.all([db.collection("engagements").get(), db.collection("leaveRequests").get(), db.collection("staff").get(), db.collection("staffProfiles").get(), db.collection("payrollRuns").doc(todayLocal.slice(0, 7)).get()]);
+      const engs = eng.docs.map((d) => d.data());
+      const profiles = new Map(prof.docs.map((d) => [d.id, d.data()]));
+      const active = staff.docs.filter((d) => d.data().active !== false);
+      const in60 = ymd(new Date(Date.now() + TZ_HOURS * 3600_000 + 60 * 86_400_000));
+      hr = {
+        headcount: engs.filter((e) => e.status === "signed").length,
+        onLeaveToday: leave.docs.filter((d) => d.data().status === "approved" && d.data().startDate <= todayLocal && d.data().endDate >= todayLocal).length,
+        pendingLeave: leave.docs.filter((d) => d.data().status === "pending").length,
+        incompleteFiles: active.filter((d) => !profiles.get(d.id)?.complete).length,
+        idToVerify: active.filter((d) => profiles.get(d.id)?.idStatus === "pending").length,
+        draftEngagements: engs.filter((e) => e.status === "draft").length,
+        endingSoon: engs.filter((e) => e.status === "signed" && e.endDate && e.endDate >= todayLocal && e.endDate <= in60).map((e) => ({ name: `${e.firstName} ${e.lastName}`, endDate: e.endDate })).sort((a, b) => a.endDate.localeCompare(b.endDate)).slice(0, 6),
+        payroll: { month: todayLocal.slice(0, 7), status: (run.data()?.status as any) || "none" },
+      };
+    } catch (error) {
+      console.error("HR figures failed (non-fatal):", error);
+    }
+  }
+
   const invoices = (invoiceSnap?.docs ?? []).map((d) => d.data()).filter((d) => !d.voided && canSee(caller, { department: d.department, actorUid: d.createdByUid }));
   const pending = pendingSnap.docs.map((d) => d.data()).filter((d) => !d.voided && canSee(caller, { department: d.department, actorUid: d.createdByUid }));
 
@@ -127,6 +172,8 @@ export async function buildOverview(caller: StaffCaller): Promise<Overview> {
     },
     recent: entries.slice(0, 8).map((e) => ({ id: e.id, at: e.at, actorName: e.actorName, summary: e.summary, action: e.action })),
     myCard,
+    latestPayslip,
+    hr,
     team: caller.role === "director" ? [...team.values()].sort((a, b) => b.actions - a.actions).slice(0, 8) : [],
   };
 }

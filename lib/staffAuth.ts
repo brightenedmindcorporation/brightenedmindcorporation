@@ -53,7 +53,7 @@ export async function getStaffCaller(idToken: string | null | undefined, permiss
     }
   }
   if (!caller) throw new AuthError("Non autorisé.", 403);
-  if (permission && !can(caller.role, permission)) throw new AuthError("Vous n'avez pas accès à cette fonction.", 403);
+  if (permission && !can(caller.role, permission, caller.department)) throw new AuthError("Vous n'avez pas accès à cette fonction.", 403);
   return caller;
 }
 

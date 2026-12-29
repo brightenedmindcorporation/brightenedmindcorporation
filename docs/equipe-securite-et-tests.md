@@ -13,6 +13,10 @@ match /staffProfiles/{id}   { allow read, write: if false; }
 match /staffPrivate/{id}    { allow read, write: if false; }   // identité, adresse, pièce d'identité
 match /staffIdScans/{id}    { allow read, write: if false; }   // photos des pièces d'identité
 match /staffSignatures/{id} { allow read, write: if false; }
+match /leaveRequests/{id}   { allow read, write: if false; }   // congés
+match /workCertificates/{id} { allow read, write: if false; } // attestations de travail
+match /payrollRuns/{id}     { allow read, write: if false; }   // paie : mois et état
+match /payslips/{id}        { allow read, write: if false; }   // fiches de paie (confidentielles)
 match /engagements/{id}    { allow read, write: if false; }   // formulaires d'engagement (contrat, rémunération)
 match /serviceCards/{id}    { allow read, write: if false; }   // cartes de service (la vérification publique passe par le serveur)
 match /auditTrail/{id}  { allow read, write: if false; }
@@ -83,6 +87,24 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] Dans Équipe, le rôle « Directeur Général » existe ; un second DG actif est refusé tant que le premier n'est pas désactivé (passation).
 - [ ] Le DG se connecte sur /admin avec son compte : il arrive sur sa propre page de travail (barre latérale « Direction Générale »), voit tous les départements, approuve les dépenses, approuve et imprime les cartes, et accède aux engagements. Il ne gère pas les comptes et ne voit pas les pièces d'identité des autres.
 - [ ] Le DG reçoit les rapports par e-mail comme l'administration.
+
+**Département des Ressources Humaines**
+- [ ] Dans Équipe, « Ressources Humaines » existe parmi les départements ; un directeur RH et des agents RH peuvent être créés.
+- [ ] Le directeur RH voit : Personnel, Engagements, Paie, Congés ; il signe les engagements, y met fin, valide et paie la paie, décide des congés et délivre les attestations de travail.
+- [ ] Un agent RH prépare (engagements en brouillon, fiches de paie, ajustements) mais ne peut ni signer, ni valider, ni payer : celui qui prépare la paie n'est jamais celui qui la valide.
+- [ ] Personnel : effectif, congés du jour, dossiers incomplets, contrats finissant sous 60 jours ; ni numéro de pièce, ni salaire.
+- [ ] Un employé fait une demande dans « Mes congés » (jours ouvrés du lundi au vendredi) ; le RH accorde ou refuse (motif obligatoire) ; l'employé reçoit un e-mail ; deux congés qui se chevauchent sont refusés.
+- [ ] Attestation de travail : numérotée ATT-AAAA-NNNN, uniquement pour un engagement signé ou terminé, tracée ; elle ne montre jamais le salaire.
+- [ ] La création des comptes reste à l'administration.
+
+**Paie (fiches de paie)**
+- [ ] Onglet Paie (administration et DG seulement) : « Préparer la paie » crée une fiche par engagement signé en cours, avec la rémunération du formulaire ; un nouvel arrivé en cours de mois est payé au prorata des jours.
+- [ ] « Ajuster » : primes, retenues (avance, absence), personnes à charge, mode de paiement ; le net se recalcule en direct ; un net négatif est refusé.
+- [ ] Retenues légales désactivées par défaut. Les activer applique CNSS (5 % salarié, 13 % employeur) et l'IPR ; **faire confirmer ces règles par votre comptable ou le cabinet d'audit avant la première vraie paie**.
+- [ ] « Valider » verrouille les fiches ; « Rouvrir » permet de corriger tant que ce n'est pas payé.
+- [ ] « Enregistrer le paiement » : date, références ; les salaires entrent au journal des finances (catégorie Salaires, par département), chaque agent reçoit un e-mail, la traçabilité ne montre aucun montant individuel.
+- [ ] L'agent voit sa fiche dans « Ma paie » (uniquement la sienne, uniquement une fois payée) et un encart sur son accueil ; il peut l'imprimer ou l'enregistrer en PDF.
+- [ ] Un directeur, un agent ou le cabinet d'audit ne voit jamais la paie des autres.
 
 **Engagements (formulaire d'engagement du personnel)**
 - [ ] L'administration et le DG voient l'onglet Engagements ; aucun autre rôle.

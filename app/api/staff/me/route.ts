@@ -4,6 +4,7 @@ import { AuthError, bearer } from "@/lib/teacherAuth";
 import { getStaffCaller } from "@/lib/staffAuth";
 import { readProfile } from "@/lib/staffProfileServer";
 import { ensureStaffMatricule } from "@/lib/matriculeServer";
+import { permissionsFor } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const { pub } = await readProfile(caller.uid);
     const matricule = caller.role === "dg" ? "" : (await ensureStaffMatricule(caller.uid)) || "";
     return NextResponse.json({
-      staff: { uid: caller.uid, name: caller.name, email: caller.email, role: caller.role, department: caller.department, jobTitle: caller.jobTitle, matricule, photoUrl: pub.photoUrl || "", profileComplete: pub.complete },
+      staff: { uid: caller.uid, name: caller.name, email: caller.email, role: caller.role, department: caller.department, jobTitle: caller.jobTitle, matricule, permissions: permissionsFor(caller.role, caller.department), photoUrl: pub.photoUrl || "", profileComplete: pub.complete },
     });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Erreur serveur." }, { status: error instanceof AuthError ? error.status : 500 });

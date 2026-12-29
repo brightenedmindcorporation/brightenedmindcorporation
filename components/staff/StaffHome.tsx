@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2, Clock, FileText, GraduationCap, History, IdCard, Receipt, ShieldCheck, Users, Wallet } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { ROLE_LABELS, type StaffRole } from "@/lib/roles";
+import { monthLabel } from "@/lib/payroll";
 import type { Money } from "@/lib/reports";
 import type { ServiceCard } from "@/lib/serviceCard";
 import ServiceCardView from "@/components/staff/ServiceCardView";
@@ -18,6 +19,8 @@ export interface Overview {
   recent: { id: string; at: string; actorName: string; summary: string; action: string }[];
   team: { uid: string; name: string; role: string; actions: number; lastAt: string }[];
   myCard?: ServiceCard | null;
+  latestPayslip?: { id: string; month: string; paidAt: string } | null;
+  hr?: { headcount: number; onLeaveToday: number; pendingLeave: number; incompleteFiles: number; idToVerify: number; draftEngagements: number; endingSoon: { name: string; endDate: string }[]; payroll: { month: string; status: "none" | "draft" | "validated" | "paid" } } | null;
 }
 
 const usd = (n: number) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} $`;
@@ -143,7 +146,14 @@ export default function StaffHome({ role, department, name, title, onGo, preview
   }, [data, role]);
 
   const actions: { label: string; hint: string; section: string; icon: ReactNode }[] =
-    role === "auditor"
+    department === "rh"
+      ? [
+          { label: "Gérer le personnel", hint: "Postes, contrats, dossiers", section: "personnel", icon: <Users size={18} /> },
+          { label: "Préparer la paie", hint: "Fiches du mois à ajuster", section: "payroll", icon: <Wallet size={18} /> },
+          { label: "Traiter les congés", hint: "Demandes en attente", section: "leave", icon: <Clock size={18} /> },
+          { label: "Formulaires d'engagement", hint: "Nouvel agent, signature, attestation", section: "engagements", icon: <FileText size={18} /> },
+        ]
+      : role === "auditor"
       ? [
           { label: "Contrôler les factures", hint: "Marquer contrôlée ou à justifier", section: "invoices", icon: <FileText size={18} /> },
           { label: "Consulter les finances", hint: "Journal en lecture seule", section: "payments", icon: <Wallet size={18} /> },
@@ -177,6 +187,26 @@ export default function StaffHome({ role, department, name, title, onGo, preview
         </div>
       ) : data ? (
         <>
+          {data.hr && (
+            <div className="space-y-4">
+              <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <button onClick={() => onGo("personnel")} className="text-left"><Kpi label="Effectif en poste" tone="neutral" icon={<Users size={18} />} value={data.hr.headcount} sub={`${data.hr.onLeaveToday} en congé aujourd'hui`} /></button>
+                <button onClick={() => onGo("leave")} className="text-left"><Kpi label="Demandes de congé à traiter" tone={data.hr.pendingLeave ? "out" : "neutral"} icon={<Clock size={18} />} value={data.hr.pendingLeave} sub="Cliquez pour les voir" /></button>
+                <button onClick={() => onGo("personnel")} className="text-left"><Kpi label="Dossiers incomplets" tone={data.hr.incompleteFiles ? "out" : "neutral"} icon={<FileText size={18} />} value={data.hr.incompleteFiles} sub={`${data.hr.idToVerify} pièce(s) d'identité à vérifier`} /></button>
+                <button onClick={() => onGo("payroll")} className="text-left"><Kpi label={`Paie de ${monthLabel(data.hr.payroll.month)}`} tone="neutral" icon={<Wallet size={18} />} value={<span className="text-[22px]">{{ none: "À préparer", draft: "En préparation", validated: "Validée", paid: "Payée" }[data.hr.payroll.status]}</span>} sub={`${data.hr.draftEngagements} engagement(s) en brouillon`} /></button>
+              </div>
+              {data.hr.endingSoon.length > 0 && (
+                <Card title="Contrats qui se terminent bientôt" icon={<AlertTriangle size={16} className="text-amber-500" />}>
+                  <ul className="grid sm:grid-cols-2 gap-2">
+                    {data.hr.endingSoon.map((c) => (
+                      <li key={`${c.name}-${c.endDate}`} className="flex items-center justify-between rounded-xl border border-line bg-surface-alt px-3 py-2 text-sm"><span className="font-semibold text-ink">{c.name}</span><span className="text-ink-soft">le {c.endDate.slice(8, 10)}/{c.endDate.slice(5, 7)}/{c.endDate.slice(0, 4)}</span></li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+            </div>
+          )}
+
           <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <Kpi label="Entrées aujourd'hui" tone="in" icon={<ArrowUpRight size={18} />} value={<Amount m={data.today.income} />} sub="Argent reçu depuis ce matin" />
             <Kpi label="Sorties aujourd'hui" tone="out" icon={<ArrowDownRight size={18} />} value={<Amount m={data.today.expense} />} sub="Dépenses et retraits validés" />
@@ -257,6 +287,16 @@ export default function StaffHome({ role, department, name, title, onGo, preview
               <button onClick={() => onGo("trail")} className="mt-4 text-sm font-bold hover:underline" style={{ color: theme.accent }}>Voir toute la traçabilité →</button>
             </Card>
           </div>
+
+          {data.latestPayslip && data.latestPayslip.paidAt && Date.now() - new Date(data.latestPayslip.paidAt).getTime() < 60 * 86_400_000 && (
+            <section className="rounded-2xl border border-emerald-600/30 bg-emerald-500/10 p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-bold text-ink">Votre fiche de paie de {monthLabel(data.latestPayslip.month)} est disponible.</p>
+                <p className="text-sm text-ink-soft">Votre salaire a été payé. Vous pouvez consulter et imprimer la fiche.</p>
+              </div>
+              <button onClick={() => onGo("mypay")} className="px-4 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Voir ma fiche de paie</button>
+            </section>
+          )}
 
           {data.myCard && (
             <Card title="Ma carte de service" icon={<IdCard size={16} className="text-ink-faint" />}>

@@ -68,8 +68,8 @@ export const CARD_FIELDS_REQUIRED: { key: keyof ServiceCard; label: string }[] =
 
 export const cardMissing = (c: Partial<ServiceCard>): string[] => CARD_FIELDS_REQUIRED.filter((f) => !c[f.key]).map((f) => f.label);
 
-const DEPT_COLOR: Record<string, string> = { academia: "#c0394d", communication: "#6366f1", domestica: "#10b981", events: "#f59e0b" };
-const DEPT_LABEL: Record<string, string> = { academia: "BM Academia", communication: "BM Communication", domestica: "BM Domestica", events: "BM Events", direction: "Direction Générale" };
+const DEPT_COLOR: Record<string, string> = { academia: "#c0394d", communication: "#6366f1", domestica: "#10b981", events: "#f59e0b", rh: "#14b8a6" };
+const DEPT_LABEL: Record<string, string> = { academia: "BM Academia", communication: "BM Communication", domestica: "BM Domestica", events: "BM Events", rh: "Ressources Humaines", direction: "Direction Générale" };
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 const fr = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");

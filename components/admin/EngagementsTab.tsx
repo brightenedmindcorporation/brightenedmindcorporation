@@ -9,6 +9,7 @@ import {
 import { DEPARTMENTS, departmentLabel } from "@/lib/roles";
 import { ID_TYPES } from "@/lib/staffProfile";
 import { SUGGESTED_JOB_TITLES } from "@/lib/jobTitles";
+import { workCertificateHtml } from "@/lib/hrDocs";
 
 const field = "w-full bg-surface-alt border border-line rounded-xl px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:outline-none focus:border-red-600/60 min-h-[44px]";
 const label = "block text-sm font-semibold text-ink-soft mb-1";
@@ -39,7 +40,7 @@ interface Person {
  * Engagement forms (hiring forms) of the staff: the administration and the Directeur Général fill them in, print them on
  * A4 for signature, record the signature, and end an engagement with a reason. A signed form is never rewritten.
  */
-export default function EngagementsTab() {
+export default function EngagementsTab({ canManage = true }: { canManage?: boolean }) {
   const [items, setItems] = useState<Engagement[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -97,6 +98,40 @@ export default function EngagementsTab() {
     w.document.close();
   };
 
+  /** Issues a numbered work certificate (recorded and traced) and opens it for printing. Directors of human resources and the direction only. */
+  const certificate = async (e: Engagement) => {
+    const w = window.open("", "_blank");
+    if (!w) {
+      setNotice({ ok: false, text: "Autorisez l'ouverture de fenêtres pour imprimer." });
+      return;
+    }
+    try {
+      const r = await api(`/api/admin/engagements/${e.id}/certificate`, { method: "POST" });
+      let signature: string | undefined;
+      try {
+        const idToken = await auth.currentUser?.getIdToken();
+        const s = await fetch("/api/staff/signature", { headers: { Authorization: `Bearer ${idToken}` }, cache: "no-store" });
+        if (s.ok) {
+          const blob = await s.blob();
+          signature = await new Promise<string>((res, rej) => {
+            const fr = new FileReader();
+            fr.onload = () => res(String(fr.result));
+            fr.onerror = rej;
+            fr.readAsDataURL(blob);
+          });
+        }
+      } catch {
+        // printed without the signature picture
+      }
+      w.document.write(workCertificateHtml(r.engagement, { origin: window.location.origin, number: r.number, issuedAt: r.issuedAt, signerName: r.signerName, signerTitle: r.signerTitle, signature }));
+      w.document.close();
+      setNotice({ ok: true, text: `Attestation ${r.number} délivrée.` });
+    } catch (err: any) {
+      w.close();
+      setNotice({ ok: false, text: err.message });
+    }
+  };
+
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return items.filter((e) => (status === "all" || e.status === status) && (!needle || `${e.firstName} ${e.lastName} ${e.jobTitle} ${e.number}`.toLowerCase().includes(needle)));
@@ -151,10 +186,11 @@ export default function EngagementsTab() {
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => print(e)} className="px-3 min-h-[40px] rounded-lg bg-red-700 hover:bg-red-600 text-white text-sm font-bold">Imprimer</button>
                   {e.status === "draft" && <button onClick={() => setEditing(e)} className={ghost}>Modifier</button>}
-                  {e.status === "draft" && (
+                  {canManage && e.status !== "draft" && <button onClick={() => certificate(e)} className={ghost}>Attestation de travail</button>}
+                  {canManage && e.status === "draft" && (
                     <button onClick={() => { const d = window.prompt("Date de signature (AAAA-MM-JJ) :", new Date().toISOString().slice(0, 10)); if (d) act(e, { action: "sign", signedAt: d }, "Signature enregistrée : l'engagement est en cours."); }} className="px-3 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Enregistrer la signature</button>
                   )}
-                  {e.status === "signed" && (
+                  {canManage && e.status === "signed" && (
                     <button onClick={() => { const r = window.prompt("Motif de fin d'engagement (fin de contrat, démission, licenciement…) :", ""); if (r && r.trim()) act(e, { action: "end", reason: r }, "Engagement terminé."); }} className={ghost}>Mettre fin</button>
                   )}
                   {e.status === "draft" && <button onClick={() => { if (confirm("Supprimer ce brouillon ?")) act(e, { action: "delete" }, "Brouillon supprimé."); }} className="px-3 min-h-[40px] rounded-lg text-red-500 text-sm font-semibold">Supprimer</button>}

@@ -4,7 +4,7 @@ import { rateLimited, tooManyRequests } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
-const DEPT: Record<string, string> = { academia: "BM Academia", communication: "BM Communication", domestica: "BM Domestica", events: "BM Events", direction: "Direction Générale" };
+const DEPT: Record<string, string> = { academia: "BM Academia", communication: "BM Communication", domestica: "BM Domestica", events: "BM Events", rh: "Ressources Humaines", direction: "Direction Générale" };
 
 /**
  * Public check of a service card by its number. It only says whether the card is valid and shows what is printed on it

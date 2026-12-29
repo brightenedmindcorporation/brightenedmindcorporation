@@ -21,11 +21,12 @@ export const DEPARTMENTS = [
   { id: "communication", label: "BM Communication" },
   { id: "domestica", label: "BM Domestica" },
   { id: "events", label: "BM Events" },
+  { id: "rh", label: "Ressources Humaines" },
 ] as const;
 
 export type Department = (typeof DEPARTMENTS)[number]["id"];
 
-export const departmentLabel = (id?: string | null) => DEPARTMENTS.find((d) => d.id === id)?.label ?? "—";
+export const departmentLabel = (id?: string | null) => (id === "direction" ? "Direction Générale" : DEPARTMENTS.find((d) => d.id === id)?.label ?? "—");
 
 export const ROLE_LABELS: Record<StaffRole, string> = {
   dg: "Administration",
@@ -61,16 +62,29 @@ export type Permission =
   | "audit.review" // mark an invoice as checked / to justify, with a note
   | "cards.request" // fill in and submit a service card request
   | "cards.manage" // approve, create, print, revoke service cards (the administration and the Directeur Général)
-  | "hr.manage"; // engagement forms of the staff (contract data, salary): the administration and the Directeur Général
+  | "hr.manage" // decide in HR: sign/end engagements, validate and pay the payroll, decide on leave, issue work certificates
+  | "hr.prepare"; // HR work: see the whole personnel, prepare engagement forms and payslips, see leave requests
 
 const PERMISSIONS: Record<StaffRole, Permission[]> = {
-  dg: ["team.manage", "audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "audit.review", "students.manage", "cards.request", "cards.manage", "hr.manage"],
-  general: ["audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "students.manage", "cards.request", "cards.manage", "hr.manage"],
+  dg: ["team.manage", "audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "audit.review", "students.manage", "cards.request", "cards.manage", "hr.manage", "hr.prepare"],
+  general: ["audit.all", "audit.department", "audit.self", "finance.read", "finance.write", "expense.approve", "invoices.read", "invoices.write", "students.manage", "cards.request", "cards.manage", "hr.manage", "hr.prepare"],
   director: ["audit.department", "audit.self", "finance.read", "finance.write", "students.manage", "invoices.read", "invoices.write", "cards.request"],
   agent: ["audit.self", "finance.read", "finance.write", "students.manage", "invoices.read", "invoices.write", "cards.request"],
   auditor: ["audit.all", "audit.self", "finance.read", "invoices.read", "audit.review"],
 };
 
-export function can(role: StaffRole | undefined | null, permission: Permission): boolean {
-  return !!role && PERMISSIONS[role].includes(permission);
+/**
+ * The Ressources Humaines department carries the HR powers: its director decides (hr.manage), its agents prepare
+ * (hr.prepare), so the person who prepares a payroll is never the one who validates and pays it.
+ */
+export function permissionsFor(role: StaffRole | undefined | null, department?: string | null): Permission[] {
+  if (!role) return [];
+  const base = PERMISSIONS[role];
+  if (department !== "rh") return base;
+  const extra: Permission[] = role === "director" ? ["hr.manage", "hr.prepare"] : role === "agent" ? ["hr.prepare"] : [];
+  return Array.from(new Set([...base, ...extra]));
+}
+
+export function can(role: StaffRole | undefined | null, permission: Permission, department?: string | null): boolean {
+  return permissionsFor(role, department).includes(permission);
 }
