@@ -32,28 +32,36 @@ export async function GET(request: Request) {
     // Cards made before matricules existed (or typed by hand) are completed now: the person they belong to is found
     // when it is unambiguous, and the matricule is the one of that person's account.
     let staffDocs: { id: string; name?: string; active?: boolean; role?: string }[] | null = null;
-    for (const d of docs) {
-      const data = d.data();
+    // The rows are kept as plain objects so that what is completed here is what is sent back at once (a snapshot read
+    // again would still show the old values on this very first answer).
+    const rows = docs.map((d) => ({ ref: d.ref, id: d.id, data: { ...d.data() } as Record<string, any> }));
+    for (const row of rows) {
+      const data = row.data;
       if (["refused", "withdrawn"].includes(data.status)) continue;
-      const patch: Record<string, unknown> = {};
-      if (!data.holderUid) {
-        staffDocs ??= (await getAdminDb().collection("staff").get()).docs.map((x) => ({ id: x.id, ...(x.data() as any) }));
-        const found = await findHolderByName(data, staffDocs);
-        if (found) {
-          patch.holderUid = found;
-          data.holderUid = found;
-          // The card now belongs to that account: its matricule replaces any number given before.
-          patch.employeeNo = await matriculeForCard(found);
+      try {
+        const patch: Record<string, unknown> = {};
+        if (!data.holderUid) {
+          staffDocs ??= (await getAdminDb().collection("staff").get()).docs.map((x) => ({ id: x.id, ...(x.data() as any) }));
+          const found = await findHolderByName(data, staffDocs);
+          if (found) {
+            patch.holderUid = found;
+            data.holderUid = found;
+            // The card now belongs to that account: its matricule replaces any number given before.
+            patch.employeeNo = await matriculeForCard(found);
+            data.employeeNo = patch.employeeNo;
+          }
+        }
+        if (!data.employeeNo) {
+          patch.employeeNo = await matriculeForCard(data.holderUid);
           data.employeeNo = patch.employeeNo;
         }
+        if (Object.keys(patch).length) await row.ref.update(patch);
+      } catch (error) {
+        // A card that cannot be completed must never hide the others.
+        console.error("Completing a service card failed (non-fatal):", row.id, error);
       }
-      if (!data.employeeNo) {
-        patch.employeeNo = await matriculeForCard(data.holderUid);
-        data.employeeNo = patch.employeeNo;
-      }
-      if (Object.keys(patch).length) await d.ref.update(patch);
     }
-    const cards = docs.map((d) => toCard(d.id, d.data())).sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
+    const cards = rows.map((r) => toCard(r.id, r.data)).sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
     return NextResponse.json({ cards });
   } catch (error) {
     return fail(error);
