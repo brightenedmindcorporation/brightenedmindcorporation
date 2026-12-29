@@ -270,6 +270,17 @@ function SlipEditor({ slip, settings, onClose, onSaved }: { slip: Payslip; setti
   const [mode, setMode] = useState(slip.paymentMode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // What the attendance sheet says about this person this month (absences without a reason, late arrivals).
+  const [att, setAtt] = useState<{ absent: number; late: number; lateMinutes: number; workdays: number } | null>(null);
+  useEffect(() => {
+    api(`/api/hr/attendance?view=month&month=${slip.month}`)
+      .then((r) => {
+        const row = (r.rows || []).find((x: any) => x.key === (slip.uid || `eng:${slip.engagementId}`));
+        if (row) setAtt(row.summary);
+      })
+      .catch(() => {});
+  }, [slip.month, slip.uid, slip.engagementId]);
+  const absenceLine = att && att.absent > 0 && earnings[0] && att.workdays > 0 ? { label: `Absences non justifiées (${att.absent} j)`, amount: Math.round(((earnings[0].amount / att.workdays) * att.absent) * (slip.currency === "CDF" ? 1 : 100)) / (slip.currency === "CDF" ? 1 : 100) } : null;
   const result = useMemo(() => computePayslip({ currency: slip.currency, earnings, deductions, dependants, settings }), [slip.currency, earnings, deductions, dependants, settings]);
 
   const save = async () => {
@@ -305,6 +316,15 @@ function SlipEditor({ slip, settings, onClose, onSaved }: { slip: Payslip; setti
           <button onClick={onClose} aria-label="Fermer" className="w-10 h-10 rounded-lg text-ink-faint hover:text-ink">✕</button>
         </div>
         {lines("Rémunération", earnings, setEarnings, "Ajouter une prime ou une indemnité")}
+        {att && (
+          <div className="rounded-xl border border-line bg-surface-alt p-3 text-sm">
+            <p className="font-semibold text-ink">Présences de {monthLabel(slip.month)} : {att.absent} absence(s) non justifiée(s), {att.late} retard(s){att.lateMinutes ? ` (${att.lateMinutes} min)` : ""}, sur {att.workdays} jours ouvrés.</p>
+            {absenceLine && !deductions.some((d) => d.label.startsWith("Absences non justifiées")) && (
+              <button onClick={() => setDeductions([...deductions, absenceLine])} className="mt-2 text-sm font-bold text-red-500 hover:text-red-400">Ajouter la retenue proposée : {fmt(absenceLine.amount, slip.currency)} (salaire de base ÷ jours ouvrés × absences)</button>
+            )}
+            <p className="text-xs text-ink-faint mt-1">C&apos;est une proposition : vous décidez de retenir ou non.</p>
+          </div>
+        )}
         {lines("Retenues saisies", deductions, setDeductions, "Ajouter une retenue (avance, absence…)")}
         <div className="grid sm:grid-cols-2 gap-3">
           <div><label className="block text-sm font-semibold text-ink-soft mb-1">Personnes à charge</label><input type="number" min={0} max={20} value={dependants} onChange={(e) => setDependants(Number(e.target.value) || 0)} className={field} /></div>

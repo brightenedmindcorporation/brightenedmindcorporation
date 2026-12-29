@@ -13,6 +13,7 @@ match /staffProfiles/{id}   { allow read, write: if false; }
 match /staffPrivate/{id}    { allow read, write: if false; }   // identité, adresse, pièce d'identité
 match /staffIdScans/{id}    { allow read, write: if false; }   // photos des pièces d'identité
 match /staffSignatures/{id} { allow read, write: if false; }
+match /attendance/{id}      { allow read, write: if false; }   // pointage
 match /leaveRequests/{id}   { allow read, write: if false; }   // congés
 match /workCertificates/{id} { allow read, write: if false; } // attestations de travail
 match /payrollRuns/{id}     { allow read, write: if false; }   // paie : mois et état
@@ -96,6 +97,15 @@ Utilisez des adresses que vous contrôlez (par exemple des alias de votre boîte
 - [ ] Un employé fait une demande dans « Mes congés » (jours ouvrés du lundi au vendredi) ; le RH accorde ou refuse (motif obligatoire) ; l'employé reçoit un e-mail ; deux congés qui se chevauchent sont refusés.
 - [ ] Attestation de travail : numérotée ATT-AAAA-NNNN, uniquement pour un engagement signé ou terminé, tracée ; elle ne montre jamais le salaire.
 - [ ] La création des comptes reste à l'administration.
+
+**Présences et pointage**
+- [ ] Sur l'accueil de chaque agent, la carte « Ma présence aujourd'hui » : « J'arrive » (au bureau ou à distance) puis « Je pars » ; l'heure est celle du serveur ; un deuxième pointage est refusé.
+- [ ] Horaires par défaut 8 h – 17 h avec 1 h de repos (8 h de travail), lundi à vendredi ; un retard compte dès 8 h 01 (tolérance réglable).
+- [ ] Onglet Présences (RH) : la journée avec chaque personne (présent, en retard, absent, absent justifié, en congé), « Marquer » pour ceux du bureau ou sans compte, « Corriger » avec un motif obligatoire, « Imprimer la feuille de présence ».
+- [ ] Vue Mois : jours présents, retards, absences non justifiées, congés, heures ; export Excel.
+- [ ] Horaires et jours fériés réglables par le directeur RH ; les jours fériés ne comptent pas comme absences.
+- [ ] Dans « Ajuster » une fiche de paie : les présences du mois et la retenue d'absences proposée (à valider ou non).
+- [ ] Un congé accordé n'est jamais compté comme absence.
 
 **Rémunérations (salaire de base de chacun)**
 - [ ] Onglet Rémunérations : une carte par personne (avec ou sans compte), avec le salaire, la devise, le contrat, le début et le mode de paiement.

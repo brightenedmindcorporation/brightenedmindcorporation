@@ -49,6 +49,8 @@ import PayrollTab from "@/components/admin/PayrollTab";
 import MyPay from "@/components/staff/MyPay";
 import PersonnelTab from "@/components/admin/PersonnelTab";
 import SalariesTab from "@/components/admin/SalariesTab";
+import AttendanceTab from "@/components/admin/AttendanceTab";
+import MyAttendanceView from "@/components/staff/MyAttendanceView";
 import LeaveTab from "@/components/admin/LeaveTab";
 import MyLeave from "@/components/staff/MyLeave";
 import { ROLE_LABELS, departmentLabel, type StaffRole } from "@/lib/roles";
@@ -94,7 +96,7 @@ const MAIL_FOLDERS: { id: MailFolderId; label: string }[] = [
 
 const MAIL_SENDERS = ["info@bmcorporation-cd.com", "brightenedmindcorporation@gmail.com"];
 
-type Tab = "students" | "live" | "payments" | "announcements" | "applications" | "projects" | "devis" | "mail" | "requests" | "progress" | "certificates" | "teachers" | "home" | "profile" | "cards" | "engagements" | "payroll" | "mypay" | "personnel" | "salaries" | "leave" | "myleave" | "team" | "trail" | "invoices" | "reports" | "visits" | "activity" | "stats" | "placement" | "corrections" | "domestica" | "backups";
+type Tab = "students" | "live" | "payments" | "announcements" | "applications" | "projects" | "devis" | "mail" | "requests" | "progress" | "certificates" | "teachers" | "home" | "profile" | "cards" | "engagements" | "payroll" | "mypay" | "personnel" | "salaries" | "leave" | "myleave" | "attendance" | "myattendance" | "team" | "trail" | "invoices" | "reports" | "visits" | "activity" | "stats" | "placement" | "corrections" | "domestica" | "backups";
 
 export default function AdminPage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -127,8 +129,8 @@ export default function AdminPage() {
     if (s.role === "general" || s.department === "academia") list.push("students");
     list.push("payments", "invoices", "cards");
     // The human resources work (personnel, engagements, payroll, leave) follows the HR powers, not the title.
-    if (perms.includes("hr.prepare")) list.push("personnel", "salaries", "engagements", "payroll", "leave");
-    list.push("mypay", "myleave", "reports", "trail", "profile");
+    if (perms.includes("hr.prepare")) list.push("personnel", "salaries", "engagements", "payroll", "leave", "attendance");
+    list.push("mypay", "myleave", "myattendance", "reports", "trail", "profile");
     return list;
   };
   const tabAllowed = (t: Tab) => {
@@ -1308,7 +1310,7 @@ export default function AdminPage() {
       // storage blocked
     }
     const requestedTab = params.get("tab") || savedTab;
-    const validTabs: Tab[] = ["students", "live", "payments", "announcements", "applications", "projects", "devis", "mail", "requests", "progress", "certificates", "teachers", "team", "trail", "invoices", "reports", "home", "profile", "cards", "engagements", "payroll", "mypay", "personnel", "salaries", "leave", "myleave", "visits", "activity", "stats", "placement", "corrections", "domestica", "backups"];
+    const validTabs: Tab[] = ["students", "live", "payments", "announcements", "applications", "projects", "devis", "mail", "requests", "progress", "certificates", "teachers", "team", "trail", "invoices", "reports", "home", "profile", "cards", "engagements", "payroll", "mypay", "personnel", "salaries", "leave", "myleave", "attendance", "myattendance", "visits", "activity", "stats", "placement", "corrections", "domestica", "backups"];
     if (requestedTab && (validTabs as string[]).includes(requestedTab)) {
       setTab(requestedTab as Tab);
     }
@@ -1963,7 +1965,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
     );
   }
 
-  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["personnel", "Personnel"], ["salaries", "Rémunérations"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["engagements", "Engagements"], ["payroll", "Paie"], ["leave", "Congés"], ["mypay", "Ma paie"], ["myleave", "Mes congés"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
+  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["personnel", "Personnel"], ["salaries", "Rémunérations"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["engagements", "Engagements"], ["payroll", "Paie"], ["leave", "Congés"], ["attendance", "Présences"], ["mypay", "Ma paie"], ["myleave", "Mes congés"], ["myattendance", "Mes présences"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
     .filter(([id]) => tabAllowed(id) && (!mustComplete || id === "profile"))
     .map(([id, label]) => ({ id, label }));
 
@@ -2031,6 +2033,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             { id: "personnel", label: "Personnel", badge: 0 },
             { id: "salaries", label: "Rémunérations", badge: 0 },
             { id: "leave", label: "Congés", badge: 0 },
+            { id: "attendance", label: "Présences", badge: 0 },
             { id: "trail", label: "Traçabilité", badge: 0 },
             { id: "visits", label: "Visites", badge: 0 },
             { id: "activity", label: "Activité", badge: 0 },
@@ -2046,7 +2049,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             { label: "Étudiants et cours", ids: ["students", "placement", "live", "progress", "certificates", "corrections", "teachers"] },
             { label: "Demandes et argent", ids: ["payments", "invoices", "devis", "projects", "applications", "requests", "domestica"] },
             { label: "Communication", ids: ["mail", "announcements"] },
-            { label: "Suivi du site", ids: ["team", "personnel", "salaries", "engagements", "payroll", "leave", "cards", "reports", "trail", "activity", "visits", "stats", "backups"] },
+            { label: "Suivi du site", ids: ["team", "personnel", "salaries", "engagements", "payroll", "leave", "attendance", "cards", "reports", "trail", "activity", "visits", "stats", "backups"] },
           ].map((g) => ({ label: g.label, ids: g.ids as Tab[] }));
           const groupTabs = groups.map((g) => ({ label: g.label, tabs: g.ids.map((id) => byId.get(id)).filter(Boolean) as { id: Tab; label: string; badge: number }[] })).filter((g) => g.tabs.length > 0);
           const current = groupTabs.find((g) => g.tabs.some((t) => t.id === tab)) ?? groupTabs[0];
@@ -2902,6 +2905,8 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
         {tab === "engagements" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <EngagementsTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
         {tab === "payroll" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <PayrollTab canManage={isDG || staff.permissions.includes("hr.manage")} onGo={(id) => setTab(id as Tab)} />}
         {tab === "leave" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <LeaveTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
+        {tab === "attendance" && staff && (isDG || staff.permissions.includes("hr.prepare")) && <AttendanceTab canManage={isDG || staff.permissions.includes("hr.manage")} />}
+        {tab === "myattendance" && staff && staff.role !== "dg" && staff.role !== "auditor" && <MyAttendanceView />}
         {tab === "mypay" && staff && staff.role !== "dg" && staff.role !== "auditor" && <MyPay />}
         {tab === "myleave" && staff && staff.role !== "dg" && staff.role !== "auditor" && <MyLeave />}
         {tab === "trail" && staff && <TrailTab role={staff.role} />}

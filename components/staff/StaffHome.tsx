@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, CheckCircle2, 
 import { auth } from "@/lib/firebase";
 import { ROLE_LABELS, type StaffRole } from "@/lib/roles";
 import { monthLabel } from "@/lib/payroll";
+import ClockCard from "@/components/staff/ClockCard";
 import type { Money } from "@/lib/reports";
 import type { ServiceCard } from "@/lib/serviceCard";
 import ServiceCardView from "@/components/staff/ServiceCardView";
@@ -177,6 +178,8 @@ export default function StaffHome({ role, department, name, title, onGo, preview
           Voici l&apos;état de {scope}. Tout ce que vous faites ici est enregistré, pour la sécurité de chacun.
         </p>
       </section>
+
+      {role !== "auditor" && !previewData && <ClockCard />}
 
       {error && <div role="alert" className="rounded-2xl border border-red-600/40 bg-red-500/10 px-4 py-3 text-sm text-ink">{error}</div>}
 
