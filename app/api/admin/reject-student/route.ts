@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import { AuthError } from "@/lib/teacherAuth";
+import { requireAcademia } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
 
-const ADMIN_EMAIL = "brightenedmindcorporation@gmail.com";
 
 export async function POST(request: Request) {
   try {
@@ -18,10 +20,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "idToken et studentId sont requis." }, { status: 400 });
     }
 
-    const decoded = await getAdminAuth().verifyIdToken(idToken);
-    if (decoded.email !== ADMIN_EMAIL) {
-      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
-    }
+    const caller = await requireAcademia(idToken);
 
     const adminDb = getAdminDb();
     await adminDb.collection("students").doc(studentId).update({ status: "Rejected" });
@@ -38,9 +37,10 @@ export async function POST(request: Request) {
       console.error("Error creating rejection notification (non-fatal):", notifError);
     }
 
+    await logTrail(caller, { action: "enrollment.reject", summary: `A refusé l'inscription de l'étudiant ${studentId}`, department: "academia", target: { type: "student", id: studentId } });
     return NextResponse.json({ status: "success" });
   } catch (error: any) {
     console.error("Error rejecting student:", error);
-    return NextResponse.json({ error: error.message || "Erreur serveur." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Erreur serveur." }, { status: error instanceof AuthError ? error.status : 500 });
   }
 }

@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { AuthError } from "@/lib/teacherAuth";
+import { requireAcademia } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
 import { FieldValue } from "firebase-admin/firestore";
 
-const ADMIN_EMAIL = "brightenedmindcorporation@gmail.com";
 
 export async function POST(request: Request) {
   try {
@@ -20,17 +22,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "idToken et enrollmentId sont requis." }, { status: 400 });
     }
 
-    const decoded = await getAdminAuth().verifyIdToken(idToken);
-    if (decoded.email !== ADMIN_EMAIL) {
-      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
-    }
+    const caller = await requireAcademia(idToken);
 
     const adminDb = getAdminDb();
     const snap = await adminDb.collection("enrollments").doc(enrollmentId).get();
     await adminDb.collection("enrollments").doc(enrollmentId).update({
       status: "Rejected",
       statusReason: reason,
-      history: FieldValue.arrayUnion({ at: new Date().toISOString(), by: decoded.email, action: "rejected", ...(reason ? { reason } : {}) }),
+      history: FieldValue.arrayUnion({ at: new Date().toISOString(), by: caller.email, action: "rejected", ...(reason ? { reason } : {}) }),
     });
 
     try {
@@ -46,9 +45,10 @@ export async function POST(request: Request) {
       console.error("Error creating rejection notification (non-fatal):", notifError);
     }
 
+    await logTrail(caller, { action: "enrollment.reject", summary: `A refusé l'inscription de ${snap.data()?.name || snap.data()?.email || enrollmentId}${reason ? ` — motif : ${reason}` : ""}`, department: "academia", target: { type: "enrollment", id: enrollmentId, label: String(snap.data()?.name || "") } });
     return NextResponse.json({ status: "success" });
   } catch (error: any) {
     console.error("Error rejecting enrollment:", error);
-    return NextResponse.json({ error: error.message || "Erreur serveur." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Erreur serveur." }, { status: error instanceof AuthError ? error.status : 500 });
   }
 }

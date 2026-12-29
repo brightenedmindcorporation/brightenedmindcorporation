@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAdminConfigured } from "@/lib/firebase-admin";
 import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
+import { getStaffCaller } from "@/lib/staffAuth";
 import { getFees, remindNow, runBillingSweep, saveFees, setPaidUntil } from "@/lib/academy/billingServer";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ const fail = (error: unknown) => {
 export async function GET(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    await getCaller(bearer(request), ["admin"]);
+    await getStaffCaller(bearer(request), "finance.read");
     return NextResponse.json({ fees: await getFees() });
   } catch (error) {
     return fail(error);

@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAdminConfigured, getAdminDb } from "@/lib/firebase-admin";
 import { createNotification } from "@/lib/notifications";
-import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
+import { AuthError, bearer } from "@/lib/teacherAuth";
+import { requireAcademia } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
 import { normalizeGender } from "@/lib/salutation";
 import { levelLabel, levelNumber } from "@/lib/academy/levelAccess";
 import { findProgramByCode, programLevels } from "@/content/curriculum";
@@ -18,7 +20,7 @@ export async function PATCH(request: Request) {
     if (!isAdminConfigured()) {
       return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
     }
-    await getCaller(bearer(request), ["admin"]);
+    const caller = await requireAcademia(bearer(request));
 
     const { id, kind, studyDays, gender: rawGender, startLevel: rawStart, level: rawLevel, closeOthers } = await request.json();
     const start = Number(rawStart);
@@ -67,6 +69,7 @@ export async function PATCH(request: Request) {
           console.error("Level-change notification failed (non-fatal):", notifError);
         }
       }
+      await logTrail(caller, { action: "enrollment.update", summary: `A changé le niveau de ${snap.data()?.name || snap.data()?.email || id} : niveau {newLevel}`, department: "academia", target: { type: "enrollment", id: String(id), label: String(snap.data()?.name || "") } });
       return NextResponse.json({ status: "success", level: newLevel });
     }
 
@@ -75,7 +78,7 @@ export async function PATCH(request: Request) {
       const current = Number(String(snap.data()!.level ?? "").slice(-1)) || 1;
       if (start > current) return NextResponse.json({ error: "Le niveau de départ ne peut pas dépasser le niveau actuel de l'étudiant." }, { status: 400 });
       await ref.update({ startLevel: start });
-      if (studyDays !== 3 && studyDays !== 5 && !gender) return NextResponse.json({ status: "success", startLevel: start });
+      if (studyDays !== 3 && studyDays !== 5 && !gender) { await logTrail(caller, { action: "enrollment.update", summary: `A changé le niveau de départ de ${snap.data()?.name || snap.data()?.email || id} : niveau {start}`, department: "academia", target: { type: "enrollment", id: String(id), label: String(snap.data()?.name || "") } }); return NextResponse.json({ status: "success", startLevel: start }); }
     }
 
     // Civility (Monsieur / Madame): kept on the enrolment and on the student profile.
@@ -83,7 +86,7 @@ export async function PATCH(request: Request) {
       await ref.update({ gender });
       const uid = (snap.data()!.uid as string) || String(id).split("_")[0];
       await db.collection("students").doc(uid).set({ gender }, { merge: true });
-      if (studyDays !== 3 && studyDays !== 5) return NextResponse.json({ status: "success", gender });
+      if (studyDays !== 3 && studyDays !== 5) { await logTrail(caller, { action: "enrollment.update", summary: `A modifié la civilité de ${snap.data()?.name || snap.data()?.email || id}`, department: "academia", target: { type: "enrollment", id: String(id), label: String(snap.data()?.name || "") } }); return NextResponse.json({ status: "success", gender }); }
     }
 
     const before = snap.data()!.studyDays === 5 ? 5 : 3;
@@ -107,6 +110,7 @@ export async function PATCH(request: Request) {
       }
     }
 
+    await logTrail(caller, { action: "enrollment.update", summary: `A mis ${snap.data()?.name || snap.data()?.email || id} sur {studyDays} jours d'étude par semaine`, department: "academia", target: { type: "enrollment", id: String(id), label: String(snap.data()?.name || "") } });
     return NextResponse.json({ status: "success", studyDays });
   } catch (error: any) {
     const status = error instanceof AuthError ? error.status : 500;

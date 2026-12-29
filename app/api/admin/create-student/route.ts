@@ -3,7 +3,9 @@ import { randomBytes } from "crypto";
 import { Resend } from "resend";
 import { rejectIfFakeEmail } from "@/lib/emailValidation";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
-import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
+import { AuthError, bearer } from "@/lib/teacherAuth";
+import { assertDepartment, getStaffCaller } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
 import { generateMatriculeAdmin } from "@/lib/academy/matricule-admin";
 import { createNotification } from "@/lib/notifications";
 import { mailFrom } from "@/lib/mailFrom";
@@ -25,7 +27,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.c
 export async function POST(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    const caller = await getCaller(bearer(request), ["admin"]);
+    // The DG and the Academia team register students; every registration is written in the trail.
+    const caller = await getStaffCaller(bearer(request), "students.manage");
+    assertDepartment(caller, "academia");
 
     const body = await request.json().catch(() => ({}));
     const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -100,6 +104,13 @@ export async function POST(request: Request) {
     );
 
     const programLabel = availableLanguages.find((l) => l.code === langCode)?.label ?? getOtherProgramLabel(langCode) ?? langCode;
+    await logTrail(caller, {
+      action: "student.register",
+      summary: `A inscrit ${name} en ${programLabel}${typeof level === "number" ? ` (niveau ${level})` : ""} — Student ID ${matricule}${created ? " (nouveau compte)" : ""}`,
+      department: "academia",
+      target: { type: "student", id: uid, label: name },
+      details: { langCode, matricule, studyDays },
+    });
     try {
       await createNotification({
         audience: uid,

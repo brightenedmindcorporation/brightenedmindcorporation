@@ -6,7 +6,9 @@ import { mailFrom } from "@/lib/mailFrom";
 import { sendWithText } from "@/lib/mailText";
 import { greeting } from "@/lib/salutation";
 import { generateMatriculeAdmin } from "@/lib/academy/matricule-admin";
-import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
+import { AuthError, bearer } from "@/lib/teacherAuth";
+import { requireAcademia } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
 import { availableLanguages, findProgramByCode } from "@/content/curriculum";
 import { getOtherProgramLabel, isOtherProgramCode } from "@/content/programs";
 
@@ -32,7 +34,7 @@ const LIVE = ["Pending", "Approved", "Suspended", "Expired"];
 export async function POST(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    const caller = await getCaller(bearer(request), ["admin"]);
+    const caller = await requireAcademia(bearer(request));
 
     const { id, langCode: rawCode } = await request.json();
     const newCode = String(rawCode ?? "").trim();
@@ -121,6 +123,7 @@ export async function POST(request: Request) {
       if (error) console.error("Program-change e-mail failed (non-fatal):", error);
     }
 
+    await logTrail(caller, { action: "enrollment.change-program", summary: `A changé la formation de ${old.name || old.email || id} : ${labelOf(old.langCode)} → ${labelOf(newCode)}`, department: "academia", target: { type: "enrollment", id: String(id), label: String(old.name || "") } });
     return NextResponse.json({ status: "success", langCode: newCode, matricule, emailSent });
   } catch (error: any) {
     const status = error instanceof AuthError ? error.status : 500;

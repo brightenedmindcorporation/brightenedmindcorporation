@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
+import { departmentLabel } from "@/lib/roles";
 import {
   ACCOUNTS,
   CURRENCIES,
@@ -100,13 +101,32 @@ const inputCls = `w-full ${inputBase}`;
 const btnGhost = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface text-ink-soft hover:text-ink hover:border-red-600/50 text-sm font-semibold px-3.5 min-h-[44px] transition";
 const btnPrimary = "glow-accent bg-gradient-to-br from-red-600 to-red-900 hover:from-red-500 hover:to-red-800 disabled:opacity-50 text-white text-sm font-bold px-4 rounded-xl transition inline-flex items-center justify-center gap-2 min-h-[44px]";
 
-function openReceipt(line: JournalLine) {
+/** The window opens at once (browsers block it otherwise); the signature of the person who established the receipt is then added when there is one. */
+async function openReceipt(line: JournalLine) {
   const w = window.open("", "_blank");
   if (!w) {
     alert("Autorisez l'ouverture de fenêtres pour imprimer le reçu.");
     return;
   }
-  w.document.write(receiptHtml(line));
+  let signature: string | undefined;
+  if (line.createdByUid) {
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      const response = await fetch(`/api/staff/signature?uid=${encodeURIComponent(line.createdByUid)}`, { headers: { Authorization: `Bearer ${idToken}` }, cache: "no-store" });
+      if (response.ok) {
+        const blob = await response.blob();
+        signature = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      }
+    } catch {
+      // no signature: the receipt is printed as before
+    }
+  }
+  w.document.write(receiptHtml(line, signature));
   w.document.close();
 }
 
@@ -658,12 +678,28 @@ export default function FinanceTab({
   students,
   languageLabel,
   onStudentsChanged,
+  role,
 }: {
   students: StudentRow[];
   languageLabel: (code?: string) => string;
   /** Called after something changed a student's due date, so the list of students is reloaded. */
   onStudentsChanged?: () => void;
+  /** Who is looking: the DG decides on expenses, directors amend, agents only record. */
+  role?: "dg" | "director" | "agent" | "auditor";
 }) {
+  const isDG = role === "dg";
+  const canEdit = role === "dg" || role === "director" || role === undefined;
+  const canRecord = role !== "auditor";
+  const [threshold, setThreshold] = useState<{ thresholdUsd: number; cdfPerUsd: number } | null>(null);
+  const [thresholdDraft, setThresholdDraft] = useState("");
+  useEffect(() => {
+    api("/api/admin/approval-settings")
+      .then((r) => {
+        setThreshold(r.settings);
+        setThresholdDraft(String(r.settings.thresholdUsd));
+      })
+      .catch(() => {});
+  }, []);
   const [fees, setFees] = useState<Fees>(DEFAULT_FEES);
   useEffect(() => {
     api("/api/admin/billing")
@@ -743,6 +779,26 @@ export default function FinanceTab({
     if (reason === null) return;
     run("/api/admin/finance", { method: "PATCH", body: JSON.stringify({ id: l.id, action: "void", reason }) }, "Opération annulée.");
   };
+  const decide = (l: JournalLine, action: "approve" | "refuse") => {
+    if (action === "approve") {
+      if (!window.confirm(`Approuver cette dépense de ${money(l.amount, l.currency)} (${l.category}) saisie par ${l.createdByName || "—"} ?`)) return;
+      run("/api/admin/finance", { method: "PATCH", body: JSON.stringify({ id: l.id, action }) }, "Dépense approuvée.");
+      return;
+    }
+    const reason = window.prompt("Motif du refus (obligatoire, il sera visible dans la traçabilité) :", "");
+    if (!reason || !reason.trim()) return;
+    run("/api/admin/finance", { method: "PATCH", body: JSON.stringify({ id: l.id, action, reason }) }, "Dépense refusée.");
+  };
+  const saveThreshold = async () => {
+    try {
+      const r = await api("/api/admin/approval-settings", { method: "PATCH", body: JSON.stringify({ thresholdUsd: Number(thresholdDraft) }) });
+      setThreshold(r.settings);
+      setNotice({ text: `Seuil d'approbation réglé à ${r.settings.thresholdUsd} $.` });
+    } catch (e: any) {
+      alert(`Erreur : ${e.message || e}`);
+    }
+  };
+  const waiting = lines.filter((l) => l.approval === "pending");
   const restoreLine = (l: JournalLine) => run("/api/admin/finance", { method: "PATCH", body: JSON.stringify({ id: l.id, action: "restore" }) }, "Opération rétablie.");
   const deleteLine = (l: JournalLine) => {
     const what = l.source === "online" ? "ce paiement en ligne" : "cette opération";
@@ -777,16 +833,33 @@ export default function FinanceTab({
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => setModal({ type: "income" })} className={btnPrimary}><Plus size={16} /> Paiement reçu</button>
-          <button onClick={() => setModal({ type: "expense" })} className={btnGhost}><TrendingDown size={15} /> Dépense</button>
-          <button onClick={() => setModal({ type: "withdrawal" })} className={btnGhost}><HandCoins size={15} /> Retrait</button>
-          <button onClick={() => setModal({ type: "transfer" })} className={btnGhost}><ArrowRightLeft size={15} /> Transfert</button>
+          {canRecord && <button onClick={() => setModal({ type: "income" })} className={btnPrimary}><Plus size={16} /> Paiement reçu</button>}
+          {canRecord && <button onClick={() => setModal({ type: "expense" })} className={btnGhost}><TrendingDown size={15} /> Dépense</button>}
+          {canRecord && <button onClick={() => setModal({ type: "withdrawal" })} className={btnGhost}><HandCoins size={15} /> Retrait</button>}
+          {canRecord && <button onClick={() => setModal({ type: "transfer" })} className={btnGhost}><ArrowRightLeft size={15} /> Transfert</button>}
+          {role === "auditor" && <span className="text-sm text-ink-soft self-center">Lecture seule : le cabinet d&apos;audit ne peut rien enregistrer ni modifier.</span>}
         </div>
         <div className="flex gap-2">
           <Segmented value={currency} options={CURRENCIES.map((c) => ({ id: c, label: c === "USD" ? "$ USD" : "FC CDF" }))} onChange={setCurrency} />
           <button onClick={exportCsv} className={btnGhost} title="Télécharger le journal affiché (Excel)"><Download size={15} /> <span className="hidden sm:inline">Exporter</span></button>
         </div>
       </div>
+
+      {waiting.length > 0 && (
+        <div role="status" className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-ink">
+          <b>{waiting.length} dépense{waiting.length > 1 ? "s" : ""} en attente d&apos;approbation du DG</b>
+          {threshold ? ` (à partir de ${threshold.thresholdUsd} $)` : ""} : {isDG ? "approuvez ou refusez-les dans la liste ci-dessous." : "elles ne comptent dans les soldes qu'une fois approuvées."}
+        </div>
+      )}
+
+      {isDG && threshold && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+          <span className="text-sm font-semibold text-ink">Approbation des dépenses : à partir de</span>
+          <input value={thresholdDraft} onChange={(e) => setThresholdDraft(e.target.value)} inputMode="decimal" aria-label="Seuil en dollars" className="w-24 bg-surface-alt border border-line rounded-lg px-3 py-2 text-base text-ink min-h-[40px]" />
+          <span className="text-sm text-ink-soft">$ (les francs sont convertis à {threshold.cdfPerUsd} FC/$)</span>
+          <button onClick={saveThreshold} disabled={Number(thresholdDraft) === threshold.thresholdUsd || thresholdDraft.trim() === "" || isNaN(Number(thresholdDraft))} className="px-3 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold">Enregistrer</button>
+        </div>
+      )}
 
       {notice && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-600/30 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
@@ -912,7 +985,7 @@ export default function FinanceTab({
           <ul className="divide-y divide-line/60">
             {visible.slice(0, shown).map((l) => {
               const Icon = ACCOUNT_ICON[l.account];
-              const ignored = l.voided || l.test;
+              const ignored = l.voided || l.test || l.approval === "pending" || l.approval === "refused";
               const sign = l.type === "income" ? "+" : l.type === "transfer" ? "" : "−";
               const color = ignored ? "text-ink-faint" : l.type === "income" ? "text-emerald-500" : l.type === "transfer" ? "text-ink" : "text-red-500";
               return (
@@ -935,23 +1008,32 @@ export default function FinanceTab({
                       {l.source === "online" && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-500">En ligne</span>}
                       {l.status === "pending" && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">En attente</span>}
                       {l.test && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">Test · non compté</span>}
+                      {l.approval === "pending" && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">À approuver par le DG · non compté</span>}
+                      {l.approval === "refused" && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500/15 text-red-500">Refusé par le DG{l.approvalNote ? ` : ${l.approvalNote}` : ""}</span>}
+                      {l.department && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-surface-alt border border-line text-ink-soft">{departmentLabel(l.department)}{l.createdByName ? ` · ${l.createdByName}` : ""}</span>}
                       {l.voided && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-surface-alt border border-line text-ink-soft">Annulé{l.voidReason ? ` : ${l.voidReason}` : ""}</span>}
                     </p>
                   </div>
                   <p className={`text-base font-black tabular-nums ${color} ${l.voided ? "line-through" : ""}`}>{sign}{money(l.amount, l.currency)}</p>
                   <div className="flex items-center gap-0.5 ml-auto">
-                    {l.source === "manual" && l.type === "income" && l.receiptNo && !l.voided && (
+                    {isDG && l.approval === "pending" && (
+                      <>
+                        <button onClick={() => decide(l, "approve")} className="px-3 min-h-[40px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Approuver</button>
+                        <button onClick={() => decide(l, "refuse")} className="px-3 min-h-[40px] rounded-lg border border-red-600/50 text-red-500 hover:bg-red-500/10 text-sm font-bold ml-1">Refuser</button>
+                      </>
+                    )}
+                    {canRecord && l.source === "manual" && l.type === "income" && l.receiptNo && !l.voided && (
                       <button onClick={() => openReceipt(l)} title="Imprimer le reçu" aria-label="Imprimer le reçu" className="w-10 h-10 rounded-lg text-ink-soft hover:text-ink hover:bg-surface-alt inline-flex items-center justify-center"><Receipt size={16} /></button>
                     )}
-                    {l.source === "manual" && !l.voided && (
+                    {canEdit && l.source === "manual" && !l.voided && (
                       <button onClick={() => setModal({ type: l.type, line: l })} title="Modifier" aria-label="Modifier" className="w-10 h-10 rounded-lg text-ink-soft hover:text-ink hover:bg-surface-alt inline-flex items-center justify-center"><Pencil size={16} /></button>
                     )}
-                    {l.source === "manual" && (l.voided ? (
+                    {canEdit && l.source === "manual" && (l.voided ? (
                       <button onClick={() => restoreLine(l)} title="Rétablir" aria-label="Rétablir" className="w-10 h-10 rounded-lg text-ink-soft hover:text-ink hover:bg-surface-alt inline-flex items-center justify-center"><Undo2 size={16} /></button>
                     ) : (
                       <button onClick={() => voidLine(l)} title="Annuler (garde une trace)" aria-label="Annuler l'opération" className="w-10 h-10 rounded-lg text-ink-soft hover:text-ink hover:bg-surface-alt inline-flex items-center justify-center"><Ban size={16} /></button>
                     ))}
-                    <button onClick={() => deleteLine(l)} title="Supprimer définitivement" aria-label="Supprimer définitivement" className="w-10 h-10 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center"><Trash2 size={16} /></button>
+                    {canEdit && (l.source !== "online" || isDG) && <button onClick={() => deleteLine(l)} title="Supprimer définitivement" aria-label="Supprimer définitivement" className="w-10 h-10 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 inline-flex items-center justify-center"><Trash2 size={16} /></button>}
                   </div>
                 </li>
               );

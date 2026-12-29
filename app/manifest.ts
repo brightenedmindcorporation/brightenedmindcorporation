@@ -22,6 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "Mon tableau de bord", short_name: "Tableau de bord", url: "/academia/dashboard", icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192" }] },
       { name: "Connexion", url: "/login" },
+      { name: "Administration (équipe)", short_name: "Administration", url: "/admin", icons: [{ src: "/icons/icon-192.png?v=2", sizes: "192x192" }] },
     ],
   };
 }

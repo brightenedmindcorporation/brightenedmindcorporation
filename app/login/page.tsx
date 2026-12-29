@@ -314,6 +314,16 @@ function LoginForm() {
             → S'inscrire ici
           </Link>
         </div>
+
+        <div className="mt-4 pt-4 border-t border-line text-center">
+          <p className="text-sm text-ink-faint">Direction, équipe ou cabinet d&apos;audit ?</p>
+          <Link
+            href="/admin"
+            className="inline-flex items-center min-h-[44px] mt-1 text-base font-bold text-ink-soft hover:text-ink hover:underline transition"
+          >
+            → Accès équipe et administration
+          </Link>
+        </div>
       </div>
 
       {showResetModal && (

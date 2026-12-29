@@ -4,11 +4,16 @@ import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admi
 import { ACCOUNTS, categoriesFor, isMonthlyCategory, type Account, type Currency, type EntryType, type JournalLine, type PaymentDetails } from "@/lib/finance";
 import { clampMonths } from "@/lib/academy/billing";
 import { getFees, monthsPaidPatch, notifyReinstated, revertMonths } from "@/lib/academy/billingServer";
+import { AuthError, bearer } from "@/lib/teacherAuth";
+import { assertDepartment, canSee, getStaffCaller, type StaffCaller } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
+import { getApprovalSettings, needsApproval } from "@/lib/approval";
+import { createNotification } from "@/lib/notifications";
+import { isDepartment, type Department, type Permission } from "@/lib/roles";
 
 // Live administration data: never cached.
 export const dynamic = "force-dynamic";
 
-const ADMIN_EMAIL = "brightenedmindcorporation@gmail.com";
 const TYPES: EntryType[] = ["income", "expense", "withdrawal", "transfer"];
 const ACCOUNT_IDS = ACCOUNTS.map((a) => a.id) as Account[];
 const MANUAL_ACCOUNTS: Account[] = ACCOUNT_IDS.filter((a) => a !== "online");
@@ -19,18 +24,26 @@ class HttpError extends Error {
   }
 }
 
-async function requireAdmin(request: Request) {
+/** Any staff member with the permission; the department rules are applied per operation. */
+async function requireStaff(request: Request, permission: Permission): Promise<StaffCaller> {
   if (!isAdminConfigured()) throw new HttpError("Serveur non configuré.", 503);
-  const idToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
-  if (!idToken) throw new HttpError("idToken requis.", 400);
-  const decoded = await getAdminAuth().verifyIdToken(idToken);
-  if (decoded.email !== ADMIN_EMAIL) throw new HttpError("Non autorisé.", 403);
-  return decoded.email as string;
+  return getStaffCaller(bearer(request), permission);
 }
 
+/** Only the DG, or the director of the department the entry belongs to, may change or cancel an entry. */
+function assertCanAmend(caller: StaffCaller, department: string) {
+  if (caller.role === "dg") return;
+  if (caller.role !== "director") throw new HttpError("Seul le directeur du département ou le DG peut modifier ou annuler une opération.", 403);
+  assertDepartment(caller, department);
+}
+
+const moneyText = (e: { type: string; amount: number; currency: string; category?: string; party?: string }) =>
+  `${e.amount} ${e.currency}${e.category ? ` · ${e.category}` : ""}${e.party ? ` · ${e.party}` : ""}`;
+
 const fail = (error: any) => {
-  if (!(error instanceof HttpError)) console.error("Finance API error:", error);
-  return NextResponse.json({ error: error?.message || "Erreur serveur." }, { status: error instanceof HttpError ? error.status : 500 });
+  if (!(error instanceof HttpError) && !(error instanceof AuthError)) console.error("Finance API error:", error);
+  const status = error instanceof HttpError || error instanceof AuthError ? error.status : 500;
+  return NextResponse.json({ error: error?.message || "Erreur serveur." }, { status });
 };
 
 const iso = (v: any): string | undefined => {
@@ -113,6 +126,11 @@ function ledgerLine(id: string, d: any): JournalLine {
     voided: Boolean(d.voided),
     voidReason: d.voidReason || undefined,
     createdAt: iso(d.createdAt),
+    department: d.department || "academia",
+    createdByName: d.createdByName || undefined,
+    createdByUid: d.createdByUid || undefined,
+    approval: d.approval || undefined,
+    approvalNote: d.approvalNote || undefined,
   };
 }
 
@@ -141,17 +159,21 @@ function paymentLine(id: string, d: any): JournalLine {
     status: d.status,
     test: isTestPayment(d),
     createdAt: iso(d.createdAt),
+    department: "academia",
   };
 }
 
 export async function GET(request: Request) {
   try {
-    await requireAdmin(request);
+    const caller = await requireStaff(request, "finance.read");
     const db = getAdminDb();
     const [ledgerSnap, paySnap] = await Promise.all([db.collection("ledger").limit(3000).get(), db.collection("payments").limit(1000).get()]);
+    // DG and auditors: everything. Director: their department. Agent: only what they recorded themselves.
     const lines: JournalLine[] = [
-      ...ledgerSnap.docs.map((doc) => ledgerLine(doc.id, doc.data())),
-      ...paySnap.docs.filter((doc) => ["paid", "pending"].includes(doc.data().status)).map((doc) => paymentLine(doc.id, doc.data())),
+      ...ledgerSnap.docs.filter((doc) => canSee(caller, { department: doc.data().department, actorUid: doc.data().createdByUid })).map((doc) => ledgerLine(doc.id, doc.data())),
+      ...(caller.role === "agent" ? [] : paySnap.docs.filter((doc) => canSee(caller, { department: "academia", actorUid: null }) || caller.role === "dg")
+        .filter((doc) => ["paid", "pending"].includes(doc.data().status))
+        .map((doc) => paymentLine(doc.id, doc.data()))),
     ];
     lines.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || "").localeCompare(a.createdAt || ""));
     return NextResponse.json({ lines });
@@ -177,9 +199,14 @@ async function nextReceiptNo(): Promise<string> {
 
 export async function POST(request: Request) {
   try {
-    const admin = await requireAdmin(request);
+    const caller = await requireStaff(request, "finance.write");
+    const admin = caller.email;
     const body = await request.json();
     const entry = cleanEntry(body);
+    // The money belongs to a department: the person's own, or (DG) the one they pick, Academia by default.
+    const department: Department = caller.role === "dg" ? (isDepartment(body.department) ? body.department : "academia") : (caller.department as Department);
+    // Students and their tuition belong to BM Academia only.
+    if (department !== "academia" && (body.studentUid || body.langCode)) throw new HttpError("Les étudiants et leurs mensualités concernent BM Academia uniquement.");
     await assertNewReference(entry.details, entry.account);
     const db = getAdminDb();
 
@@ -216,8 +243,25 @@ export async function POST(request: Request) {
 
     const monthsInfo = tuition ? { months: tuition.months, paidUntilBefore: tuition.before ?? null, paidUntilAfter: tuition.after, ...(tuition.cycleStart ? { cycleStart: tuition.cycleStart } : {}) } : {};
     const description = entry.description || (tuition ? `${tuition.months} mois payé${tuition.months > 1 ? "s" : ""}` : "");
-    const doc = { ...entry, description, ...link, ...monthsInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin };
+    // An expense or withdrawal at or above the threshold, recorded by anyone but the DG, waits for the DG's approval.
+    const pending = caller.role !== "dg" && needsApproval(await getApprovalSettings(), entry);
+    const doc = { ...entry, description, ...link, ...monthsInfo, receiptNo, voided: false, createdAt: new Date(), createdBy: admin, createdByUid: caller.uid, createdByName: caller.name, department, ...(pending ? { approval: "pending" } : {}) };
     await ref.set(doc);
+    if (pending) {
+      try {
+        await createNotification({ audience: "admin", type: "expense-approval", title: "Dépense à approuver", message: `${caller.name} : ${moneyText(entry)}`, link: "/admin?tab=payments" });
+      } catch (error) {
+        console.error("Approval notification failed (non-fatal):", error);
+      }
+    }
+    await logTrail(caller, {
+      action: `money.${entry.type}`,
+      summary: `${pending ? "[À approuver par le DG] " : ""}A enregistré ${entry.type === "income" ? "une entrée" : entry.type === "expense" ? "une dépense" : entry.type === "withdrawal" ? "un retrait" : "un transfert"} (${moneyText(entry)})${receiptNo ? ` — reçu ${receiptNo}` : ""}`,
+      department,
+      target: { type: "ledger", id: ref.id, label: receiptNo || entry.category },
+      amount: { value: entry.amount, currency: entry.currency },
+      details: { account: entry.account, ...(entry.toAccount ? { toAccount: entry.toAccount } : {}), ...(tuition ? { months: tuition.months } : {}) },
+    });
 
     const line = ledgerLine(ref.id, doc);
     return NextResponse.json({ line, enrollmentMarked, paidUntil: tuition?.after ?? null, reinstated: tuition?.reinstated ?? false, stillBlocked: tuition?.stillBlocked ?? false });
@@ -229,7 +273,7 @@ export async function POST(request: Request) {
 /** Edit an entry, cancel it (kept in the journal, ignored in the totals) or restore it. */
 export async function PATCH(request: Request) {
   try {
-    await requireAdmin(request);
+    const caller = await requireStaff(request, "finance.write");
     const body = await request.json();
     const id = text(body.id, 128);
     if (!id) throw new HttpError("Identifiant requis.");
@@ -237,6 +281,27 @@ export async function PATCH(request: Request) {
     const snap = await ref.get();
     if (!snap.exists) throw new HttpError("Opération introuvable.", 404);
     const current = snap.data() as any;
+    const entryDepartment = current.department || "academia";
+
+    // The DG decides on a waiting expense. The decision is final for that line and is written in the trail.
+    if (body.action === "approve" || body.action === "refuse") {
+      const dg = await requireStaff(request, "expense.approve");
+      if (current.approval !== "pending") throw new HttpError("Cette dépense n'est pas en attente d'approbation.");
+      const note = text(body.reason, 200);
+      if (body.action === "refuse" && !note) throw new HttpError("Indiquez le motif du refus.");
+      const decision = body.action === "approve" ? { approval: "approved", approvedAt: new Date(), approvedBy: dg.email } : { approval: "refused", approvalNote: note, approvedAt: new Date(), approvedBy: dg.email };
+      await ref.update(decision);
+      await logTrail(dg, {
+        action: body.action === "approve" ? "expense.approve" : "expense.refuse",
+        summary: `${body.action === "approve" ? "A approuvé" : "A refusé"} la dépense de ${current.createdByName || "—"} (${moneyText(current)})${note ? ` — motif : ${note}` : ""}`,
+        department: entryDepartment,
+        target: { type: "ledger", id, label: current.receiptNo || current.category },
+        amount: { value: Number(current.amount) || 0, currency: current.currency || "USD" },
+      });
+      return NextResponse.json({ line: ledgerLine(id, (await ref.get()).data()) });
+    }
+
+    assertCanAmend(caller, entryDepartment);
 
     let patch: Record<string, any>;
     if (body.action === "void") {
@@ -245,6 +310,9 @@ export async function PATCH(request: Request) {
       patch = { voided: false, voidReason: FieldValue.delete(), voidedAt: FieldValue.delete() };
     } else {
       patch = { ...cleanEntry({ ...current, ...body }), editedAt: new Date() };
+      // A director who raises an expense above the threshold sends it back to the DG.
+      const changedAmount = Number(patch.amount) !== Number(current.amount) || patch.currency !== current.currency;
+      if (caller.role !== "dg" && (changedAmount || current.approval !== "approved") && needsApproval(await getApprovalSettings(), patch as any)) patch.approval = "pending";
       await assertNewReference(patch.details, patch.account, id);
       if (current.type !== patch.type) throw new HttpError("Le type d'une opération ne peut pas être changé : annulez-la et recréez-la.");
     }
@@ -267,6 +335,14 @@ export async function PATCH(request: Request) {
       }
     }
     await ref.update(patch);
+    await logTrail(caller, {
+      action: body.action === "void" ? "money.void" : body.action === "restore" ? "money.restore" : "money.edit",
+      summary: `${body.action === "void" ? "A annulé" : body.action === "restore" ? "A rétabli" : "A modifié"} l'opération ${current.receiptNo || id} (${moneyText(current)})${body.action === "void" && patch.voidReason ? ` — motif : ${patch.voidReason}` : ""}`,
+      department: entryDepartment,
+      target: { type: "ledger", id, label: current.receiptNo || current.category },
+      amount: { value: Number(current.amount) || 0, currency: current.currency || "USD" },
+      ...(body.action ? {} : { details: { before: { amount: current.amount, category: current.category, account: current.account, date: current.date }, after: { amount: patch.amount, category: patch.category, account: patch.account, date: patch.date } } }),
+    });
     const fresh = await ref.get();
     return NextResponse.json({ line: ledgerLine(id, fresh.data()) });
   } catch (error) {
@@ -281,7 +357,7 @@ export async function PATCH(request: Request) {
  */
 export async function DELETE(request: Request) {
   try {
-    await requireAdmin(request);
+    const caller = await requireStaff(request, "finance.write");
     const db = getAdminDb();
     const url = new URL(request.url);
     const reset = url.searchParams.get("reset") === "1";
@@ -303,11 +379,15 @@ export async function DELETE(request: Request) {
       const entry = await ref.get();
       if (!entry.exists) throw new HttpError("Opération introuvable.", 404);
       const d = entry.data() as any;
+      assertCanAmend(caller, d.department || "academia");
       if (!d.voided && d.months && d.studentUid && d.langCode) await revertMonths(`${d.studentUid}_${d.langCode}`, d.paidUntilBefore, d.paidUntilAfter, d.months);
       await ref.delete();
+      await logTrail(caller, { action: "money.delete", summary: `A supprimé l'opération ${d.receiptNo || entryId} (${moneyText(d)})`, department: d.department || "academia", target: { type: "ledger", id: entryId, label: d.receiptNo || d.category }, amount: { value: Number(d.amount) || 0, currency: d.currency || "USD" }, details: { snapshot: { type: d.type, account: d.account, category: d.category, party: d.party, date: d.date, voided: Boolean(d.voided) } } });
       return NextResponse.json({ ok: true });
     }
 
+    // Online payment records and test clean-up are DG-only.
+    if (caller.role !== "dg") throw new HttpError("Seul le DG peut supprimer des paiements en ligne.", 403);
     const paymentId = url.searchParams.get("payment");
     if (paymentId) {
       const ref = db.collection("payments").doc(paymentId);
@@ -315,6 +395,7 @@ export async function DELETE(request: Request) {
       if (!snap.exists) throw new HttpError("Paiement introuvable.", 404);
       await unmark(paymentId, snap.data());
       await ref.delete();
+      await logTrail(caller, { action: "payment.delete", summary: `A supprimé le paiement en ligne ${paymentId} (${snap.data()?.amount ?? "?"} ${snap.data()?.currency ?? ""})`, department: "academia", target: { type: "payment", id: paymentId } });
       return NextResponse.json({ ok: true });
     }
 
@@ -327,6 +408,7 @@ export async function DELETE(request: Request) {
         await doc.ref.delete();
         removed++;
       }
+      await logTrail(caller, { action: "payment.delete-tests", summary: `A supprimé ${removed} paiement(s) de test`, department: "academia" });
       return NextResponse.json({ ok: true, removed });
     }
 

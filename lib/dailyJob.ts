@@ -9,6 +9,7 @@ import { greeting } from "@/lib/salutation";
 import { logActivitySafe, localDay } from "@/lib/activityLog";
 import { findStuckQuizzes } from "@/lib/alerts";
 import { runBillingSweep, type BillingSweepResult } from "@/lib/academy/billingServer";
+import { ensureDueReports } from "@/lib/reportsServer";
 
 const ADMIN_EMAIL = "brightenedmindcorporation@gmail.com";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.com";
@@ -248,6 +249,13 @@ export async function runDailyJob(force = false): Promise<DailyResult> {
       result.billing = await runBillingSweep();
     } catch (error) {
       console.error("Billing check failed (non-fatal):", error);
+    }
+
+    // Team reports (day / week / month): each is created once, as soon as its period is over.
+    try {
+      await ensureDueReports();
+    } catch (error) {
+      console.error("Team reports failed (non-fatal):", error);
     }
 
     const localDate = new Date(Date.now() + 2 * 3600_000);

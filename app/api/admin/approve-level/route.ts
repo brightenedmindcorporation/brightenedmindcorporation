@@ -7,7 +7,9 @@ import { mailFrom } from "@/lib/mailFrom";
 import { sendWithText } from "@/lib/mailText";
 import { greeting } from "@/lib/salutation";
 import { levelLabel, levelNumber } from "@/lib/academy/levelAccess";
-import { AuthError, bearer, getCaller } from "@/lib/teacherAuth";
+import { AuthError, bearer } from "@/lib/teacherAuth";
+import { requireAcademia } from "@/lib/staffAuth";
+import { logTrail } from "@/lib/auditTrail";
 import { findProgramByCode, programLevels } from "@/content/curriculum";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.com";
@@ -22,7 +24,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.c
 export async function POST(request: Request) {
   try {
     if (!isAdminConfigured()) return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
-    await getCaller(bearer(request), ["admin"]);
+    const caller = await requireAcademia(bearer(request));
 
     const { id, kind } = await request.json();
     if (!id) return NextResponse.json({ error: "id requis." }, { status: 400 });
@@ -85,6 +87,7 @@ export async function POST(request: Request) {
       if (error) console.error("Level unlocked e-mail failed (non-fatal):", error);
     }
 
+    await logTrail(caller, { action: "level.approve", summary: `A fait passer ${snap.data()?.name || snap.data()?.email || id} au niveau ${next}`, department: "academia", target: { type: "enrollment", id: String(id), label: String(snap.data()?.name || "") } });
     return NextResponse.json({ status: "success", level: next, emailSent });
   } catch (error: any) {
     const status = error instanceof AuthError ? error.status : 500;

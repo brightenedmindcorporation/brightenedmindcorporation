@@ -35,7 +35,17 @@ import {
   FileText,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
-import FinanceTab from "@/components/admin/FinanceTab";import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import FinanceTab from "@/components/admin/FinanceTab";
+import TeamTab from "@/components/admin/TeamTab";
+import TrailTab from "@/components/admin/TrailTab";
+import InvoicesTab from "@/components/admin/InvoicesTab";
+import ReportsTab from "@/components/admin/ReportsTab";
+import StaffFrame from "@/components/staff/StaffFrame";
+import StaffHome from "@/components/staff/StaffHome";
+import ProfileForm from "@/components/staff/ProfileForm";
+import CardsTab from "@/components/admin/CardsTab";
+import { ROLE_LABELS, departmentLabel, type StaffRole } from "@/lib/roles";
+import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { availableLanguages, findProgramByCode, programLevels } from "@/content/curriculum";
 import { getOtherProgramLabel, isOtherProgramCode as isOtherCode, otherPrograms } from "@/content/programs";
 
@@ -77,11 +87,14 @@ const MAIL_FOLDERS: { id: MailFolderId; label: string }[] = [
 
 const MAIL_SENDERS = ["info@bmcorporation-cd.com", "brightenedmindcorporation@gmail.com"];
 
-type Tab = "students" | "live" | "payments" | "announcements" | "applications" | "projects" | "devis" | "mail" | "requests" | "progress" | "certificates" | "teachers" | "visits" | "activity" | "stats" | "placement" | "corrections" | "domestica" | "backups";
+type Tab = "students" | "live" | "payments" | "announcements" | "applications" | "projects" | "devis" | "mail" | "requests" | "progress" | "certificates" | "teachers" | "home" | "profile" | "cards" | "team" | "trail" | "invoices" | "reports" | "visits" | "activity" | "stats" | "placement" | "corrections" | "domestica" | "backups";
 
 export default function AdminPage() {
   const [students, setStudents] = useState<any[]>([]);
   const [authorized, setAuthorized] = useState(false);
+  // Who is signed in: the DG (site owner) or a member of the team (director, agent, audit firm).
+  const [staff, setStaff] = useState<{ role: StaffRole; department: string | null; name: string; jobTitle: string; photoUrl: string; profileComplete: boolean } | null>(null);
+  const isDG = staff?.role === "dg";
   const [checking, setChecking] = useState(true);
   const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
   const [tab, setTabState] = useState<Tab>("students");
@@ -98,11 +111,23 @@ export default function AdminPage() {
     }
   };
 
+  /** The tabs each role may open. The server enforces the same rules; this only hides what would be refused. */
+  const allowedTabs = (s: { role: StaffRole; department: string | null } | null): Tab[] | "all" => {
+    if (!s || s.role === "dg") return "all";
+    if (s.role === "auditor") return ["home", "payments", "invoices", "reports", "trail", "profile"];
+    return s.department === "academia" ? ["home", "students", "payments", "invoices", "cards", "reports", "trail", "profile"] : ["home", "payments", "invoices", "cards", "reports", "trail", "profile"];
+  };
+  const tabAllowed = (t: Tab) => {
+    const a = allowedTabs(staff);
+    return a === "all" || a.includes(t);
+  };
+
   // --- Inline admin login (no detour through /login) ---
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   // --- Student list filters ---
   const [langFilter, setLangFilter] = useState<string>("all");
@@ -285,13 +310,38 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user && user.email === "brightenedmindcorporation@gmail.com") {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setStaff(null);
+        setAuthorized(false);
+        setChecking(false);
+        return;
+      }
+      // The site owner is the DG; anyone else must have a staff account (director, agent, audit firm).
+      if (user.email === "brightenedmindcorporation@gmail.com") {
+        setStaff({ role: "dg", department: null, name: user.displayName || "Directeur Général", jobTitle: "Directeur Général", photoUrl: "", profileComplete: true });
         setAuthorized(true);
-      } else {
+        setChecking(false);
+        return;
+      }
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch("/api/staff/me", { headers: { Authorization: `Bearer ${idToken}` } });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Non autorisé.");
+        const me = result.staff;
+        setStaff({ role: me.role, department: me.department, name: me.name, jobTitle: me.jobTitle || "", photoUrl: me.photoUrl || "", profileComplete: Boolean(me.profileComplete) });
+        const a = allowedTabs({ role: me.role, department: me.department });
+        if (a !== "all") {
+          const asked = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+          // A file that is not complete keeps the person on their profile until the required items are given.
+          setTabState(!me.profileComplete ? "profile" : asked && a.includes(asked) ? asked : "home");
+        }
+        setAuthorized(true);
+      } catch {
+        setStaff(null);
         setAuthorized(false);
       }
-
       setChecking(false);
     });
 
@@ -311,8 +361,12 @@ export default function AdminPage() {
     try {
       const cred = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
       if (cred.user.email !== "brightenedmindcorporation@gmail.com") {
-        await signOut(auth);
-        setLoginError("Cet email n'est pas autorisé en tant qu'administrateur.");
+        const idToken = await cred.user.getIdToken();
+        const response = await fetch("/api/staff/me", { headers: { Authorization: `Bearer ${idToken}` } });
+        if (!response.ok) {
+          await signOut(auth);
+          setLoginError("Ce compte n'a pas d'accès à l'administration. Contactez le Directeur Général.");
+        }
       }
       // Sur succès, onAuthStateChanged ci-dessus détecte la session et
       // bascule authorized à true automatiquement.
@@ -1240,7 +1294,7 @@ export default function AdminPage() {
       // storage blocked
     }
     const requestedTab = params.get("tab") || savedTab;
-    const validTabs: Tab[] = ["students", "live", "payments", "announcements", "applications", "projects", "devis", "mail", "requests", "progress", "certificates", "teachers", "visits", "activity", "stats", "placement", "corrections", "domestica", "backups"];
+    const validTabs: Tab[] = ["students", "live", "payments", "announcements", "applications", "projects", "devis", "mail", "requests", "progress", "certificates", "teachers", "team", "trail", "invoices", "reports", "home", "profile", "cards", "visits", "activity", "stats", "placement", "corrections", "domestica", "backups"];
     if (requestedTab && (validTabs as string[]).includes(requestedTab)) {
       setTab(requestedTab as Tab);
     }
@@ -1797,6 +1851,25 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
     setStudentsShown(25);
   }, [search, langFilter, statusFilter]);
 
+  /** Reloads who I am (after the profile changed: photo, completeness). */
+  const refreshMe = async () => {
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      const response = await fetch("/api/staff/me", { headers: { Authorization: `Bearer ${idToken}` }, cache: "no-store" });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.staff) {
+        const me = result.staff;
+        setStaff((s) => (s ? { ...s, name: me.name, jobTitle: me.jobTitle || "", photoUrl: me.photoUrl || "", profileComplete: Boolean(me.profileComplete) } : s));
+      }
+    } catch {
+      // the next change will refresh it
+    }
+  };
+  const mustComplete = Boolean(staff && staff.role !== "dg" && !staff.profileComplete);
+  useEffect(() => {
+    if (mustComplete && tab !== "profile") setTabState("profile");
+  }, [mustComplete, tab]);
+
   if (checking) {
     return (
       <main className="flex items-center justify-center min-h-screen bg-surface-sunken text-ink-soft">
@@ -1809,8 +1882,8 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
     return (
       <main className="min-h-screen flex items-center justify-center bg-page px-4 py-24">
         <div className="bg-surface-sunken border border-line p-8 shadow-xl shadow-black/40 rounded-2xl w-full max-w-md text-ink">
-          <h1 className="text-2xl font-bold text-center mb-1">Connexion Administrateur</h1>
-          <p className="text-sm text-ink-soft text-center mb-6">Accès réservé à l'administration BM Corporation</p>
+          <h1 className="text-2xl font-bold text-center mb-1">Connexion Direction et équipe</h1>
+          <p className="text-sm text-ink-soft text-center mb-6">Directeur Général, directeurs, agents et cabinet d'audit de BM Corporation</p>
 
           {loginError && (
             <div role="alert" className="mb-4 p-3 bg-red-50 dark:bg-red-950 border border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 text-sm rounded-lg">
@@ -1820,11 +1893,11 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
 
           <form onSubmit={handleAdminLogin} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-ink-soft mb-1">Email administrateur</label>
+              <label className="block text-sm font-medium text-ink-soft mb-1">Votre adresse e-mail professionnelle</label>
               <input
                 type="email"
                 required
-                placeholder="admin@exemple.com"
+                placeholder="prenom.nom@exemple.com"
                 className="w-full border border-line bg-surface p-3 rounded-lg text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-red-600"
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
@@ -1849,19 +1922,62 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             >
               {loginLoading ? "Connexion en cours…" : "Se connecter"}
             </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!loginEmail.trim()) {
+                  setLoginError("Saisissez d'abord votre adresse e-mail, puis cliquez sur « Mot de passe oublié ».");
+                  return;
+                }
+                try {
+                  await sendPasswordResetEmail(auth, loginEmail.trim());
+                } catch {
+                  // Same answer whether or not the address exists: nothing is revealed.
+                }
+                setLoginError(null);
+                setResetSent(true);
+              }}
+              className="w-full min-h-[44px] text-sm font-semibold text-red-600 dark:text-red-300 hover:underline"
+            >
+              Mot de passe oublié ?
+            </button>
+            {resetSent && <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400 text-center">Si un compte existe pour cette adresse, un lien pour choisir un nouveau mot de passe vient d&apos;être envoyé.</p>}
+            <p className="text-xs text-ink-faint text-center">Vous n&apos;avez pas encore de compte ? Il est créé par le Directeur Général, qui vous envoie une invitation par e-mail.</p>
           </form>
         </div>
       </main>
     );
   }
 
+  const workspaceSections = ([["home", "Accueil"], ["students", "Étudiants"], ["payments", "Finances"], ["invoices", "Factures"], ["reports", "Rapports"], ["cards", "Cartes"], ["trail", "Traçabilité"], ["profile", "Mon profil"]] as [Tab, string][])
+    .filter(([id]) => tabAllowed(id) && (!mustComplete || id === "profile"))
+    .map(([id, label]) => ({ id, label }));
+
   return (
-    <main className="px-4 sm:px-6 md:px-10 pt-36 md:pt-36 pb-10 min-h-screen bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]">
+    <StaffFrame
+      enabled={Boolean(staff && !isDG)}
+      role={staff?.role ?? "agent"}
+      department={staff?.department ?? null}
+      name={staff?.name ?? ""}
+      title={staff?.jobTitle}
+      photoUrl={staff?.photoUrl}
+      section={tab}
+      sections={workspaceSections}
+      onSelect={(id) => setTab(id as Tab)}
+      onLogout={handleAdminLogout}
+    >
+    <main className={isDG ? "px-4 sm:px-6 md:px-10 pt-36 md:pt-36 pb-10 min-h-screen bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]" : "px-4 sm:px-6 lg:px-8 pt-6 pb-10 bg-surface-sunken text-ink font-sans overflow-x-hidden [overflow-wrap:anywhere]"}>
       <div className="max-w-7xl mx-auto">
+        {isDG && (<>
         <div className="flex items-center justify-between gap-3 mb-6 flex-wrap bg-surface border border-line rounded-2xl px-4 py-3">
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-ink">Administration</h1>
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <NotificationBell scope="admin" />
+            {staff && (
+              <span className="text-sm text-ink-soft">
+                <b className="text-ink">{staff.name}</b> · {ROLE_LABELS[staff.role]}{staff.department ? ` · ${departmentLabel(staff.department)}` : ""}
+              </span>
+            )}
+            {isDG && <NotificationBell scope="admin" />}
             <button
               onClick={() => refreshTab(tab)}
               className="flex items-center gap-2 min-h-[44px] text-sm font-semibold text-ink-soft hover:text-ink border border-line hover:border-red-600/50 px-3 sm:px-4 rounded-xl transition-all duration-200 bg-surface whitespace-nowrap"
@@ -1892,6 +2008,11 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             { id: "progress", label: "Progression", badge: 0 },
             { id: "certificates", label: "Certificats", badge: 0 },
             { id: "teachers", label: "Professeurs", badge: 0 },
+            { id: "team", label: "Équipe", badge: 0 },
+            { id: "invoices", label: "Factures", badge: 0 },
+            { id: "reports", label: "Rapports", badge: 0 },
+            { id: "cards", label: "Cartes de service", badge: 0 },
+            { id: "trail", label: "Traçabilité", badge: 0 },
             { id: "visits", label: "Visites", badge: 0 },
             { id: "activity", label: "Activité", badge: 0 },
             { id: "corrections", label: "Corrections", badge: 0 },
@@ -1900,18 +2021,18 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             { id: "backups", label: "Sauvegardes", badge: 0 },
             { id: "stats", label: "Statistiques", badge: 0 },
           ] as { id: Tab; label: string; badge: number }[];
-          const byId = new Map(tabItems.map((t) => [t.id, t]));
+          const byId = new Map(tabItems.filter((t) => tabAllowed(t.id) && (t.id !== "team" || isDG)).map((t) => [t.id, t]));
           // The groups, in the order a day of work goes: people first, then money and requests, then messages, then follow-up, then tools.
           const groups: { label: string; ids: Tab[] }[] = [
             { label: "Étudiants et cours", ids: ["students", "placement", "live", "progress", "certificates", "corrections", "teachers"] },
-            { label: "Demandes et argent", ids: ["payments", "devis", "projects", "applications", "requests", "domestica"] },
+            { label: "Demandes et argent", ids: ["payments", "invoices", "devis", "projects", "applications", "requests", "domestica"] },
             { label: "Communication", ids: ["mail", "announcements"] },
-            { label: "Suivi du site", ids: ["activity", "visits", "stats", "backups"] },
+            { label: "Suivi du site", ids: ["team", "cards", "reports", "trail", "activity", "visits", "stats", "backups"] },
           ].map((g) => ({ label: g.label, ids: g.ids as Tab[] }));
           const groupTabs = groups.map((g) => ({ label: g.label, tabs: g.ids.map((id) => byId.get(id)).filter(Boolean) as { id: Tab; label: string; badge: number }[] })).filter((g) => g.tabs.length > 0);
           const current = groupTabs.find((g) => g.tabs.some((t) => t.id === tab)) ?? groupTabs[0];
           // What needs the administration's attention right now (the numbers already loaded).
-          const todo = tabItems.filter((t) => t.badge > 0);
+          const todo = tabItems.filter((t) => t.badge > 0 && byId.has(t.id));
           const todoTotal = todo.reduce((sum, t) => sum + t.badge, 0);
           return (
             <>
@@ -2007,6 +2128,10 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
             </>
           );
         })()}
+        </>)}
+
+        {tab === "home" && staff && !isDG && !mustComplete && <StaffHome role={staff.role} department={staff.department} name={staff.name} title={staff.jobTitle} onGo={(id) => setTab(id as Tab)} />}
+        {tab === "profile" && staff && !isDG && <ProfileForm role={staff.role} department={staff.department} name={staff.name} onboarding={mustComplete} onChanged={refreshMe} />}
 
         {/* ================= STUDENTS TAB ================= */}
         {tab === "students" && (
@@ -2749,6 +2874,11 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
 
         {/* ================= TEACHERS TAB ================= */}
         {tab === "teachers" && <TeachersTab />}
+        {tab === "team" && isDG && <TeamTab />}
+        {tab === "invoices" && staff && <InvoicesTab role={staff.role} />}
+        {tab === "reports" && staff && <ReportsTab role={staff.role} />}
+        {tab === "cards" && staff && staff.role !== "auditor" && <CardsTab role={staff.role} department={staff.department} />}
+        {tab === "trail" && staff && <TrailTab role={staff.role} />}
         {tab === "visits" && <VisitsTab />}
         {tab === "activity" && <ActivityTab />}
         {tab === "stats" && <StatsTab scope="admin" />}
@@ -2758,7 +2888,7 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
         {tab === "backups" && <BackupTab />}
 
         {/* ================= PAYMENTS TAB ================= */}
-        {tab === "payments" && <FinanceTab students={students} languageLabel={languageLabel} onStudentsChanged={fetchStudents} />}
+        {tab === "payments" && <FinanceTab students={students} languageLabel={languageLabel} onStudentsChanged={fetchStudents} role={staff?.role} />}
 
         {/* ================= ANNOUNCEMENTS TAB ================= */}
         {tab === "announcements" && <AnnouncementsTab refreshKey={annRefresh} />}
@@ -4442,5 +4572,6 @@ Vérifiez d'abord que l'étudiant a réglé ses frais si ce niveau est payant. S
         </div>
       )}
     </main>
+    </StaffFrame>
   );
 }

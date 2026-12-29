@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { isAdminConfigured, getAdminAuth, getAdminDb } from "@/lib/firebase-admin";
 import { requiresEmailVerification } from "@/lib/emailVerificationPolicy";
+import { AuthError, bearer } from "@/lib/teacherAuth";
+import { assertDepartment, getStaffCaller } from "@/lib/staffAuth";
 
 // GET routes are cached by Next.js by default unless marked dynamic — this
 // serves live admin data and must never be stale.
 export const dynamic = "force-dynamic";
 
-const ADMIN_EMAIL = "brightenedmindcorporation@gmail.com";
 
 /**
  * Lists every student row for the admin panel: new-style `enrollments`
@@ -29,13 +30,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Serveur non configuré." }, { status: 503 });
     }
 
-    const idToken = request.headers.get("authorization")?.replace(/^Bearer /, "");
-    if (!idToken) return NextResponse.json({ error: "idToken requis." }, { status: 400 });
-
-    const decoded = await getAdminAuth().verifyIdToken(idToken);
-    if (decoded.email !== ADMIN_EMAIL) {
-      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
-    }
+    // The DG, and the Academia director and agents, work with the students. Everyone else is refused.
+    const caller = await getStaffCaller(bearer(request), "students.manage");
+    assertDepartment(caller, "academia");
 
     const adminDb = getAdminDb();
     const [enrollmentsSnap, studentsSnap] = await Promise.all([
@@ -101,6 +98,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ students: rows });
   } catch (error: any) {
+    if (error instanceof AuthError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("Error fetching admin students:", error);
     return NextResponse.json({ error: error.message || "Erreur serveur." }, { status: 500 });
   }

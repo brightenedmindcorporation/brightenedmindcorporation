@@ -122,13 +122,20 @@ export interface JournalLine {
   voided?: boolean;
   voidReason?: string;
   createdAt?: string;
+  /** Department the money belongs to, and who recorded it. */
+  department?: string;
+  createdByName?: string;
+  createdByUid?: string;
+  /** An expense above the threshold waits for the DG ("pending"), or was refused. Absent = fine. */
+  approval?: "pending" | "approved" | "refused";
+  approvalNote?: string;
   /** Online payment only: not a real payment (test / simulation). */
   test?: boolean;
   status?: string;
 }
 
 /** Whether a line moves real money into / out of an account for the totals. */
-export const counts = (l: JournalLine) => !l.voided && !l.test && (l.source === "manual" || l.status === "paid");
+export const counts = (l: JournalLine) => !l.voided && !l.test && l.approval !== "pending" && l.approval !== "refused" && (l.source === "manual" || l.status === "paid");
 
 /** Signed effect of a line on one account (0 if it does not touch it). */
 export function effectOn(l: JournalLine, account: Account): number {
@@ -200,7 +207,7 @@ export function toCsv(lines: JournalLine[]): string {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 
 /** A printable receipt (opened in a new window, printed or saved as PDF by the browser). */
-export function receiptHtml(l: JournalLine): string {
+export function receiptHtml(l: JournalLine, signatureDataUrl?: string): string {
   const rows: [string, string][] = [
     ["Reçu de", l.party || "—"],
     ...(l.matricule ? ([["Student ID", l.matricule]] as [string, string][]) : []),
@@ -228,6 +235,7 @@ export function receiptHtml(l: JournalLine): string {
   .sign .stamp{position:relative;width:230px;flex:none;text-align:center}
   .sign .stamp svg.cachet{width:230px;height:auto;display:block}
   .sign .stamp .name{border-top:1px solid #999;margin-top:6px;padding-top:4px}
+  .sign .stamp .sig{display:block;margin:-34px auto -6px;max-width:150px;max-height:62px;position:relative;mix-blend-mode:multiply}
   .foot{margin-top:28px;text-align:center;font-size:11px;color:#888;font-family:Arial,sans-serif}
   @media print{body{padding:0}.noprint{display:none}}
   .noprint{max-width:640px;margin:0 auto 16px;text-align:right}
@@ -245,7 +253,8 @@ export function receiptHtml(l: JournalLine): string {
     <div class="seal">${sealSvg("company", { size: 130, idPrefix: "r-company" })}</div>
     <div class="stamp">
       ${cachetSvg("company", { size: 230, date: prettyDate(l.date), idPrefix: "r-cachet" }).replace("<svg ", '<svg class="cachet" ')}
-      <div class="name">Pour BM Corporation</div>
+      ${signatureDataUrl ? `<img class="sig" alt="Signature" src="${signatureDataUrl}">` : ""}
+      <div class="name">Pour BM Corporation${l.createdByName ? ` — ${esc(l.createdByName)}` : ""}</div>
     </div>
   </div>
   <p class="foot">Ce reçu confirme l'encaissement du montant ci-dessus. Merci pour votre confiance.</p>
