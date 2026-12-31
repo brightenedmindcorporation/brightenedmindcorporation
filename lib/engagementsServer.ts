@@ -1,6 +1,6 @@
 import "server-only";
 import { getAdminDb } from "@/lib/firebase-admin";
-import { CONTRACT_TYPES, DOCUMENTS_RECEIVED, MARITAL_STATUS, PAYMENT_MODES, engagementMissing, type Engagement } from "@/lib/engagement";
+import { CONTRACT_TYPES, DOCUMENTS_RECEIVED, MARITAL_STATUS, MOBILE_OPERATORS, PAYMENT_MODES, engagementMissing, paymentDetailsFor, type Engagement } from "@/lib/engagement";
 import { isDepartment } from "@/lib/roles";
 import { isPhone } from "@/lib/staffProfile";
 
@@ -19,7 +19,7 @@ export function toEngagement(id: string, d: any): Engagement {
     address: d.address || "", phone: d.phone || "", email: d.email || "", idType: d.idType || "", idNumber: d.idNumber || "",
     jobTitle: d.jobTitle || "", department: d.department || "", supervisor: d.supervisor || "", workplace: d.workplace || "",
     contractType: d.contractType || "", startDate: d.startDate || "", endDate: d.endDate || "", probationMonths: d.probationMonths || "", schedule: d.schedule || "",
-    salaryAmount: d.salaryAmount || "", salaryCurrency: d.salaryCurrency === "CDF" ? "CDF" : "USD", paymentMode: d.paymentMode || "", benefits: d.benefits || "",
+    salaryAmount: d.salaryAmount || "", salaryCurrency: d.salaryCurrency === "CDF" ? "CDF" : "USD", paymentMode: d.paymentMode || "", bankName: d.bankName || "", bankAccount: d.bankAccount || "", accountHolder: d.accountHolder || "", mobileOperator: d.mobileOperator || "", mobileNumber: d.mobileNumber || "", mobileHolder: d.mobileHolder || "", benefits: d.benefits || "",
     documents: Array.isArray(d.documents) ? d.documents : [], particularClauses: d.particularClauses || "",
     staffUid: d.staffUid || undefined, employeeNo: d.employeeNo || undefined, salaryHistory: Array.isArray(d.salaryHistory) ? d.salaryHistory : [], createdByName: d.createdByName || undefined, createdAt: iso(d.createdAt) || undefined,
     signedAt: d.signedAt || undefined, endedAt: d.endedAt || undefined, endReason: d.endReason || undefined,
@@ -42,6 +42,10 @@ export function cleanEngagement(body: any): { error: string } | { fields: Record
     salaryAmount: Number.isFinite(Number(body.salaryAmount)) && Number(body.salaryAmount) > 0 && Number(body.salaryAmount) < 1e9 ? String(Math.round(Number(body.salaryAmount) * 100) / 100) : "",
     salaryCurrency: body.salaryCurrency === "CDF" ? "CDF" : "USD",
     paymentMode: (PAYMENT_MODES as readonly string[]).includes(body.paymentMode) ? body.paymentMode : "",
+    ...paymentDetailsFor(PAYMENT_MODES.includes(body.paymentMode) ? body.paymentMode : "", {
+      bankName: text(body.bankName, 60), bankAccount: text(body.bankAccount, 40), accountHolder: text(body.accountHolder, 80),
+      mobileOperator: (MOBILE_OPERATORS as readonly string[]).includes(body.mobileOperator) ? body.mobileOperator : "", mobileNumber: text(body.mobileNumber, 24), mobileHolder: text(body.mobileHolder, 80),
+    }),
     benefits: text(body.benefits, 200),
     documents: Array.isArray(body.documents) ? body.documents.filter((d: unknown) => (DOCUMENTS_RECEIVED as readonly string[]).includes(String(d))) : [],
     particularClauses: String(body.particularClauses ?? "").trim().slice(0, 1200),

@@ -1,5 +1,6 @@
 "use client";
 
+import PaymentDetails from "@/components/admin/PaymentDetails";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { auth } from "@/lib/firebase";
 import {
@@ -321,6 +322,7 @@ function EngagementForm({ initial, onCancel, onDone }: { initial: Partial<Engage
           <div><label className={label}>Devise</label><select value={e.salaryCurrency || "USD"} onChange={set("salaryCurrency")} className={field}><option value="USD">$ USD</option><option value="CDF">FC CDF</option></select></div>
           {select("paymentMode", "Mode de paiement", PAYMENT_MODES)}
         </div>
+        <PaymentDetails mode={String(e.paymentMode || "")} values={e as Record<string, string>} onChange={(k, v) => setE((x) => ({ ...x, [k]: v }))} />
         {text("benefits", "Autres avantages (facultatif)")}
       </section>
 

@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     const onLeave = new Set(leaveSnap.docs.filter((d) => d.data().startDate <= today && d.data().endDate >= today).map((d) => d.data().uid));
     const rank = (s: string) => (s === "signed" ? 0 : s === "draft" ? 1 : 2);
     const engOf = (uid: string) => engagements.filter((e) => e.staffUid === uid).sort((a, b) => rank(a.status) - rank(b.status))[0];
-    const eng = (e: any) => (e ? { id: e.id, status: e.status, contractType: e.contractType, startDate: e.startDate, endDate: e.endDate || "", number: e.number || "", salaryAmount: e.salaryAmount || "", salaryCurrency: e.salaryCurrency === "CDF" ? "CDF" : "USD", paymentMode: e.paymentMode || "", changes: Array.isArray(e.salaryHistory) ? e.salaryHistory.length : 0 } : null);
+    const eng = (e: any) => (e ? { id: e.id, status: e.status, contractType: e.contractType, startDate: e.startDate, endDate: e.endDate || "", number: e.number || "", salaryAmount: e.salaryAmount || "", salaryCurrency: e.salaryCurrency === "CDF" ? "CDF" : "USD", paymentMode: e.paymentMode || "", bankName: e.bankName || "", bankAccount: e.bankAccount || "", accountHolder: e.accountHolder || "", mobileOperator: e.mobileOperator || "", mobileNumber: e.mobileNumber || "", mobileHolder: e.mobileHolder || "", changes: Array.isArray(e.salaryHistory) ? e.salaryHistory.length : 0 } : null);
     // "Prénom Nom Postnom" is the usual order of the team list: the first word is the first name.
     const parts = (full: string) => { const w = String(full || "").trim().split(/\s+/); return { firstName: w[0] || "", lastName: (w[1] || "").toUpperCase(), middleName: w.slice(2).join(" ").toUpperCase() }; };
 

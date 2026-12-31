@@ -7,6 +7,19 @@ export const ENGAGEMENT_STATUS_LABELS: Record<EngagementStatus, string> = { draf
 
 export const CONTRACT_TYPES = ["Contrat à durée indéterminée", "Contrat à durée déterminée", "Période d'essai", "Stage", "Prestation de services"] as const;
 export const PAYMENT_MODES = ["Espèces", "Mobile money", "Virement bancaire"] as const;
+export const MOBILE_OPERATORS = ["Airtel Money", "Orange Money", "M-Pesa (Vodacom)", "Africell Money", "Autre"] as const;
+/** The details to pay a person: bank account (transfer) or mobile money number, according to the mode of payment. */
+export const PAYMENT_DETAIL_KEYS = ["bankName", "bankAccount", "accountHolder", "mobileOperator", "mobileNumber", "mobileHolder"] as const;
+export type PaymentDetailKey = (typeof PAYMENT_DETAIL_KEYS)[number];
+/** Keeps only the details that belong to the mode (a bank account is not kept for a mobile money payment). */
+export const paymentDetailsFor = (mode: string, d: Partial<Record<PaymentDetailKey, string>>): Record<PaymentDetailKey, string> => {
+  const bank = mode === "Virement bancaire";
+  const mobile = mode === "Mobile money";
+  return {
+    bankName: bank ? d.bankName || "" : "", bankAccount: bank ? d.bankAccount || "" : "", accountHolder: bank ? d.accountHolder || "" : "",
+    mobileOperator: mobile ? d.mobileOperator || "" : "", mobileNumber: mobile ? d.mobileNumber || "" : "", mobileHolder: mobile ? d.mobileHolder || "" : "",
+  };
+};
 export const MARITAL_STATUS = ["Célibataire", "Marié(e)", "Divorcé(e)", "Veuf / Veuve"] as const;
 export const DOCUMENTS_RECEIVED = ["Curriculum vitae", "Copie de la pièce d'identité", "Photos d'identité", "Copies des diplômes et attestations", "Certificat de bonne vie et mœurs", "Attestation de résidence"] as const;
 
@@ -60,6 +73,12 @@ export interface Engagement {
   salaryAmount: string;
   salaryCurrency: "USD" | "CDF";
   paymentMode: string;
+  bankName?: string;
+  bankAccount?: string;
+  accountHolder?: string;
+  mobileOperator?: string;
+  mobileNumber?: string;
+  mobileHolder?: string;
   benefits: string;
   documents: string[];
   particularClauses: string;
@@ -77,8 +96,8 @@ export interface Engagement {
 
 export const emptyEngagement = (): Omit<Engagement, "id" | "status"> => ({
   lastName: "", middleName: "", firstName: "", gender: "", dateOfBirth: "", placeOfBirth: "", nationality: "Congolaise", maritalStatus: "", address: "", phone: "", email: "", idType: "", idNumber: "",
-  jobTitle: "", department: "academia", supervisor: "", workplace: "Lubumbashi", contractType: CONTRACT_TYPES[0], startDate: "", endDate: "", probationMonths: "", schedule: "Du lundi au vendredi, de 8 h à 17 h",
-  salaryAmount: "", salaryCurrency: "USD", paymentMode: "", benefits: "", documents: [], particularClauses: "",
+  jobTitle: "", department: "academia", supervisor: "", workplace: "Lubumbashi", contractType: CONTRACT_TYPES[0], startDate: "", endDate: "", probationMonths: "", schedule: "Du lundi au vendredi, de 9 h 30 à 17 h",
+  salaryAmount: "", salaryCurrency: "USD", paymentMode: "", bankName: "", bankAccount: "", accountHolder: "", mobileOperator: "", mobileNumber: "", mobileHolder: "", benefits: "", documents: [], particularClauses: "",
 });
 
 export const ENGAGEMENT_REQUIRED: { key: keyof Engagement; label: string }[] = [
@@ -142,7 +161,7 @@ ol.c{margin:4px 0 0 16px;padding:0}ol.c li{margin:3px 0}
 <table>${row("Poste occupé", e.jobTitle)}${row("Département", DEPT[e.department || ""] || "")}${row("Supérieur hiérarchique", e.supervisor)}${row("Lieu de travail", e.workplace)}${row("Type de contrat", e.contractType)}${row("Date de début", fr(e.startDate))}${e.endDate ? row("Date de fin", fr(e.endDate)) : ""}${e.probationMonths ? row("Période d'essai", `${e.probationMonths} mois`) : ""}${row("Horaires de travail", e.schedule)}</table>
 
 <h2>3. Rémunération</h2>
-<table>${row("Rémunération convenue", salary)}${row("Mode de paiement", e.paymentMode)}${row("Autres avantages", e.benefits)}</table>
+<table>${row("Rémunération convenue", salary)}${row("Mode de paiement", e.paymentMode)}${e.paymentMode === "Virement bancaire" ? row("Banque", e.bankName) + row("Numéro de compte", e.bankAccount) + row("Titulaire du compte", e.accountHolder) : ""}${e.paymentMode === "Mobile money" ? row("Opérateur mobile money", e.mobileOperator) + row("Numéro de téléphone", e.mobileNumber) + row("Titulaire du compte", e.mobileHolder) : ""}${row("Autres avantages", e.benefits)}</table>
 
 <h2>4. Pièces remises par l'agent</h2>
 <ul class="docs">${docs}</ul>

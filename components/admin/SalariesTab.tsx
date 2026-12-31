@@ -1,5 +1,6 @@
 "use client";
 
+import PaymentDetails from "@/components/admin/PaymentDetails";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { auth } from "@/lib/firebase";
 import { CONTRACT_TYPES, PAYMENT_MODES, emptyEngagement } from "@/lib/engagement";
@@ -19,6 +20,7 @@ interface Row {
 interface Form {
   lastName: string; middleName: string; firstName: string; jobTitle: string; department: string;
   contractType: string; startDate: string; salaryAmount: string; salaryCurrency: "USD" | "CDF"; paymentMode: string;
+  bankName: string; bankAccount: string; accountHolder: string; mobileOperator: string; mobileNumber: string; mobileHolder: string;
 }
 
 const field = "w-full bg-surface-alt border border-line rounded-xl px-3 py-2.5 text-base text-ink placeholder:text-ink-faint focus:outline-none focus:border-red-600/60 min-h-[44px]";
@@ -62,6 +64,7 @@ export default function SalariesTab({ canManage }: { canManage: boolean }) {
             jobTitle: p.jobTitle, department: p.department || "direction",
             contractType: e?.contractType || CONTRACT_TYPES[0], startDate: e?.startDate || today,
             salaryAmount: e?.salaryAmount || "", salaryCurrency: e?.salaryCurrency || "USD", paymentMode: e?.paymentMode || "",
+            bankName: (e as any)?.bankName || "", bankAccount: (e as any)?.bankAccount || "", accountHolder: (e as any)?.accountHolder || "", mobileOperator: (e as any)?.mobileOperator || "", mobileNumber: (e as any)?.mobileNumber || "", mobileHolder: (e as any)?.mobileHolder || "",
           };
         }
         return next;
@@ -166,6 +169,7 @@ export default function SalariesTab({ canManage }: { canManage: boolean }) {
                       <div><label className={label}>Devise</label><select value={f.salaryCurrency} onChange={set(k, "salaryCurrency")} className={field}><option value="USD">$ USD</option><option value="CDF">FC CDF</option></select></div>
                       <div><label className={label}>Mode de paiement</label><select value={f.paymentMode} onChange={set(k, "paymentMode")} className={field}><option value="">—</option>{PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}</select></div>
                     </div>
+                    <PaymentDetails mode={f.paymentMode} values={f} onChange={(field, value) => setForms((m) => ({ ...m, [k]: { ...m[k], [field]: value } }))} />
                     <div className="flex flex-wrap gap-2">
                       <button onClick={() => save(r, false)} disabled={busy === k || !f.salaryAmount} className="px-4 min-h-[44px] rounded-xl border border-line text-sm font-bold text-ink hover:border-red-600/50 disabled:opacity-50">{busy === k ? "Enregistrement…" : "Enregistrer en brouillon"}</button>
                       {canManage && <button onClick={() => save(r, true)} disabled={busy === k || !f.salaryAmount} className="px-4 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold">Enregistrer et marquer signé</button>}
