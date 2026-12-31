@@ -3,15 +3,16 @@
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { GraduationCap, Megaphone, Home } from "lucide-react";
+import { GraduationCap, Megaphone, Home, Speaker } from "lucide-react";
 import FadeIn from "./FadeIn";
 import BmLogo from "./BmLogo";
 
-// The three doors of the company: the visitor must see them within five seconds, without scrolling.
+// The four doors of the company: the visitor must see them within five seconds, without scrolling.
 const ENTRIES = [
   { href: "/academia", title: "Apprendre", sub: "BM Academia : langues, bureautique, logiciels", Icon: GraduationCap },
   { href: "/communication", title: "Communiquer", sub: "BM Communication : image, vidéo, digital", Icon: Megaphone },
   { href: "/domestica", title: "Recruter", sub: "BM Domestica : personnel domestique qualifié", Icon: Home },
+  { href: "/evenements", title: "Organiser", sub: "BM Events : sono, décoration, chaises, logistique", Icon: Speaker },
 ];
 
 export default function Hero() {
@@ -43,7 +44,7 @@ export default function Hero() {
             </h1>
 
             <p className="mt-5 text-ink-soft leading-relaxed text-base md:text-lg max-w-xl font-sans">
-              Cours en ligne en six langues et en informatique, services de communication, et placement de personnel domestique qualifié.
+              Cours en ligne en six langues et en informatique, services de communication, placement de personnel domestique qualifié et organisation d'événements.
             </p>
 
             {/* One main action, one quieter one */}
@@ -64,13 +65,13 @@ export default function Hero() {
               </a>
             </div>
 
-            {/* The three doors */}
-            <ul className="mt-8 grid gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
+            {/* The four doors */}
+            <ul className="mt-8 grid gap-3 sm:grid-cols-2">
               {ENTRIES.map(({ href, title, sub, Icon }) => (
                 <li key={href}>
                   <Link
                     href={href}
-                    className="group flex sm:flex-col lg:flex-row xl:flex-col items-center sm:items-start lg:items-center xl:items-start gap-3 min-h-[64px] h-full rounded-2xl border border-line bg-surface p-4 hover:border-red-600/50 transition"
+                    className="group flex items-center gap-3 min-h-[64px] h-full rounded-2xl border border-line bg-surface p-4 hover:border-red-600/50 transition"
                   >
                     <span className="shrink-0 w-11 h-11 rounded-xl bg-red-600/10 text-red-600 dark:text-red-300 inline-flex items-center justify-center">
                       <Icon size={22} aria-hidden="true" />
@@ -111,7 +112,7 @@ export default function Hero() {
                   <span className="text-[#ffb3bd]">Valoriser.</span>
                 </p>
                 <ul className="flex flex-wrap justify-center gap-2" aria-label="Nos activités">
-                  {["Formation", "Recrutement", "Communication"].map((t) => (
+                  {["Formation", "Recrutement", "Communication", "Événements"].map((t) => (
                     <li key={t} className="rounded-full border border-white/40 bg-white/15 px-4 py-1.5 text-sm font-semibold text-white backdrop-blur-sm">
                       {t}
                     </li>

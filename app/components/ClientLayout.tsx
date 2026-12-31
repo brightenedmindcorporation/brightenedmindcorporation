@@ -20,6 +20,7 @@ const NAV_LINKS = [
   { href: "/academia", label: "Academia" },
   { href: "/communication", label: "Communication" },
   { href: "/domestica", label: "Domestica" },
+  { href: "/evenements", label: "Events" },
 ];
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
@@ -193,6 +194,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
                 <li><Link href="/" className="tap !justify-start hover:text-red-500 transition">Accueil</Link></li>
                 <li><Link href="/academia" className="tap !justify-start hover:text-red-500 transition">Formations / Academia</Link></li>
                 <li><Link href="/communication" className="tap !justify-start hover:text-red-500 transition">Communication</Link></li>
+                <li><Link href="/evenements" className="tap !justify-start hover:text-red-500 transition">Events (sono, décoration, logistique)</Link></li>
                 <li><Link href="/devis" className="tap !justify-start hover:text-red-500 transition">Demander un devis</Link></li>
               </ul>
             </div>

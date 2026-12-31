@@ -63,7 +63,7 @@ export default function DevisPage() {
   // A link from a service page (/devis?service=Photographie) preselects that service.
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("service");
-    if (wanted && ["Photographie", "Vidéographie", "Design & Supports", "Marketing Digital", "Site Web / Application"].includes(wanted)) setService(wanted);
+    if (wanted && (["Photographie", "Vidéographie", "Design & Supports", "Marketing Digital", "Site Web / Application", "Événements"].includes(wanted) || wanted.startsWith("Événements — "))) setService(wanted);
   }, []);
   const [attachment, setAttachment] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -271,6 +271,15 @@ export default function DevisPage() {
                   </optgroup>
                   <optgroup label="Domestica">
                     <option value="Domestica — Personnel domestique">Recrutement de personnel domestique</option>
+                  </optgroup>
+                  <optgroup label="Events">
+                    <option value="Événements">Événement (devis général)</option>
+                    <option value="Événements — Sonorisation">Sonorisation (baffles, micros)</option>
+                    <option value="Événements — Décoration">Décoration</option>
+                    <option value="Événements — Location de mobilier">Location de chaises et tables</option>
+                    <option value="Événements — Bâches et chapiteaux">Bâches et chapiteaux</option>
+                    <option value="Événements — Logistique">Logistique</option>
+                    <option value="Événements — Pack complet">Pack complet</option>
                   </optgroup>
                   <option value="Autre">Autre projet</option>
                 </select>
