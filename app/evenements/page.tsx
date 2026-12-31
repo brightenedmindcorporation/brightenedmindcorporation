@@ -1,67 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
-import { Armchair, Boxes, Lightbulb, Mic2, Sparkles, Speaker, Tent, Truck } from "lucide-react";
+import { Lightbulb, Mic2 } from "lucide-react";
+import EventIcon from "@/components/events/EventIcon";
+import { EVENT_SERVICES, SHOW_EXAMPLE_PRICES } from "@/content/events";
 
 export const metadata: Metadata = {
   title: "BM Events — Sonorisation, décoration et logistique événementielle",
   description:
     "BM Events : location de sonorisation (baffles, micros), décoration, chaises, tables, bâches et logistique pour vos mariages, conférences, anniversaires et cérémonies à Lubumbashi.",
 };
-
-// Draft content: the list of items and services is to be confirmed by the administration.
-// The prices below are INVENTED EXAMPLES (US dollars) to design the page: replace them with the real tariff, then set SHOW_EXAMPLE_NOTICE to false.
-const SHOW_EXAMPLE_NOTICE = true;
-const categories = [
-  {
-    icon: Speaker,
-    title: "Sonorisation",
-    image: "/events/sonorisation.webp",
-    quote: "Événements — Sonorisation",
-    items: ["Location de baffles et enceintes", "Micros filaires et sans fil", "Table de mixage et amplificateurs", "Installation et technicien son sur place"],
-    prices: [["Baffle 500 W (par jour)", "25 $"], ["Micro sans fil (par jour)", "10 $"], ["Table de mixage (par jour)", "30 $"], ["Technicien son (par événement)", "50 $"]],
-  },
-  {
-    icon: Sparkles,
-    title: "Décoration",
-    image: "/events/decoration.webp",
-    quote: "Événements — Décoration",
-    items: ["Décoration de salle et de scène", "Fonds de scène, rideaux et tentures", "Éclairage d'ambiance", "Arche, tapis et accessoires"],
-    prices: [["Décoration de scène simple", "150 $"], ["Arche fleurie", "80 $"], ["Tapis rouge (par mètre)", "5 $"], ["Rideaux et fond de scène", "100 $"]],
-  },
-  {
-    icon: Armchair,
-    title: "Mobilier",
-    image: "/events/mobilier.webp",
-    quote: "Événements — Location de mobilier",
-    items: ["Location de chaises", "Location de tables", "Nappes et housses", "Fauteuils et espace d'honneur"],
-    prices: [["Chaise avec housse (l'unité)", "1,5 $"], ["Table ronde (l'unité)", "8 $"], ["Nappe et chemin de table", "3 $"], ["Fauteuil d'honneur", "15 $"]],
-  },
-  {
-    icon: Tent,
-    title: "Bâches et chapiteaux",
-    image: "",
-    quote: "Événements — Bâches et chapiteaux",
-    items: ["Bâches et chapiteaux de différentes tailles", "Montage et démontage", "Espaces couverts pour cérémonies en plein air"],
-    prices: [["Bâche 10 × 10 m", "120 $"], ["Chapiteau 10 × 20 m", "300 $"], ["Montage et démontage", "60 $"]],
-  },
-  {
-    icon: Truck,
-    title: "Logistique",
-    image: "",
-    quote: "Événements — Logistique",
-    items: ["Transport du matériel", "Livraison et installation sur le lieu", "Coordination le jour J", "Reprise du matériel après l'événement"],
-    prices: [["Transport en ville (par trajet)", "40 $"], ["Installation et reprise", "60 $"], ["Coordinateur le jour J", "50 $"]],
-  },
-  {
-    icon: Boxes,
-    title: "Pack sur mesure",
-    image: "",
-    quote: "Événements — Pack complet",
-    items: ["Sonorisation + décoration + mobilier réunis", "Un seul interlocuteur pour tout l'événement", "Tarif adapté à votre budget"],
-    prices: [["Pack Essentiel (50 invités)", "à partir de 350 $"], ["Pack Confort (150 invités)", "à partir de 900 $"], ["Pack Prestige (300 invités)", "à partir de 1 800 $"]],
-  },
-];
 
 const occasions = ["Mariages et dots", "Anniversaires", "Conférences et séminaires", "Cultes et cérémonies", "Fêtes d'entreprise", "Funérailles et deuils"];
 
@@ -119,23 +67,22 @@ export default function EvenementsPage() {
           <span className="w-2 h-10 bg-red-600 rounded" /> Ce que nous proposons
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {categories.map((c) => {
-            const Icon = c.icon;
+          {EVENT_SERVICES.map((c) => {
             return (
-              <div key={c.title} className="group bg-surface/60 rounded-3xl border border-line overflow-hidden transition-all duration-300 hover:border-red-600 hover:-translate-y-2 hover:shadow-2xl hover:shadow-red-600/10 flex flex-col">
+              <div key={c.slug} className="group bg-surface/60 rounded-3xl border border-line overflow-hidden transition-all duration-300 hover:border-red-600 hover:-translate-y-2 hover:shadow-2xl hover:shadow-red-600/10 flex flex-col">
                 <div className="relative aspect-video bg-gradient-to-br from-red-950 via-red-900 to-black">
                   {c.image ? (
                     <Image src={c.image} alt={`Illustration : ${c.title}`} fill sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw" className="object-cover group-hover:scale-105 transition duration-700" />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
-                      <Icon className="h-20 w-20 text-white/70" />
+                      <EventIcon name={c.icon} className="h-20 w-20 text-white/70" />
                     </div>
                   )}
                 </div>
                 <div className="p-8 flex flex-col flex-1">
                 <div className="flex items-center gap-5 mb-5">
                   <div className="p-4 bg-surface-alt rounded-2xl border border-line group-hover:border-red-600/50 transition-colors">
-                    <Icon className="w-8 h-8 text-red-500" aria-hidden="true" />
+                    <EventIcon name={c.icon} className="w-8 h-8 text-red-500" aria-hidden="true" />
                   </div>
                   <h3 className="text-xl font-bold text-ink group-hover:text-red-500 transition-colors">{c.title}</h3>
                 </div>
@@ -149,7 +96,7 @@ export default function EvenementsPage() {
                 </ul>
                 <div className="mt-5 rounded-2xl border border-line bg-surface-alt/50 p-4">
                   <p className="text-xs font-bold uppercase tracking-wide text-ink-faint mb-2">
-                    Tarifs indicatifs{SHOW_EXAMPLE_NOTICE ? " (exemples)" : ""}
+                    Tarifs indicatifs{SHOW_EXAMPLE_PRICES ? " (exemples)" : ""}
                   </p>
                   <dl className="space-y-1.5 text-sm">
                     {c.prices.map(([label, price]) => (
@@ -160,15 +107,20 @@ export default function EvenementsPage() {
                     ))}
                   </dl>
                 </div>
-                <Link href={`/devis?service=${encodeURIComponent(c.quote)}`} className="mt-5 inline-flex items-center min-h-[44px] text-base font-bold text-red-700 dark:text-red-300 hover:underline">
-                  Demander un devis pour ce service →
-                </Link>
+                <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-1">
+                  <Link href={`/evenements/${c.slug}`} className="inline-flex items-center min-h-[44px] text-base font-bold text-ink hover:text-red-500">
+                    Voir le détail
+                  </Link>
+                  <Link href={`/evenements/${c.slug}/devis`} className="inline-flex items-center min-h-[44px] text-base font-bold text-red-700 dark:text-red-300 hover:underline">
+                    Demander un devis →
+                  </Link>
+                </div>
                 </div>
               </div>
             );
           })}
         </div>
-        <p className="mt-8 text-sm text-ink-soft">Les tarifs sont indicatifs et dépendent de la date, du lieu et du matériel : chaque demande reçoit un devis personnalisé et gratuit.{SHOW_EXAMPLE_NOTICE ? " (Prix d'exemple, à remplacer par le vrai tarif avant publication.)" : ""}</p>
+        <p className="mt-8 text-sm text-ink-soft">Les tarifs sont indicatifs et dépendent de la date, du lieu et du matériel : chaque demande reçoit un devis personnalisé et gratuit.{SHOW_EXAMPLE_PRICES ? " (Prix d'exemple, à remplacer par le vrai tarif avant publication.)" : ""}</p>
       </section>
 
       {/* HOW WE WORK */}

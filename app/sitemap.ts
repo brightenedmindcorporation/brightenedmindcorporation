@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
 
+import { EVENT_SERVICES } from "@/content/events";
+
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://bmcorporation-cd.com";
 
 // The public pages only (never the student, teacher or admin areas).
@@ -17,6 +19,7 @@ const PAGES: [string, number][] = [
   ["/domestica", 0.8],
   ["/communication", 0.8],
   ["/evenements", 0.8],
+  ...EVENT_SERVICES.map((s): [string, number] => [`/evenements/${s.slug}`, 0.7]),
   ["/a-propos", 0.6],
   ["/annonces", 0.7],
   ["/register", 0.7],
